@@ -42,6 +42,7 @@ class ChatMessage {
     this.isError = false,
     this.images = const [],
     this.imageCount = 0,
+    this.hidden = false,
     DateTime? at,
   }) : at = at ?? DateTime.now();
 
@@ -60,6 +61,9 @@ class ChatMessage {
   final List<String> images;
   final int imageCount;
 
+  /// Sent to the model but not shown in the chat (internal nudges).
+  final bool hidden;
+
   factory ChatMessage.user(String text, {List<String> images = const []}) =>
       ChatMessage(
         role: ChatRole.user,
@@ -67,6 +71,9 @@ class ChatMessage {
         images: images,
         imageCount: images.length,
       );
+
+  factory ChatMessage.hiddenUser(String text) =>
+      ChatMessage(role: ChatRole.user, text: text, hidden: true);
 
   factory ChatMessage.note(String text) =>
       ChatMessage(role: ChatRole.note, text: text);
@@ -91,6 +98,7 @@ class ChatMessage {
     'toolName': toolName,
     'isError': isError,
     'imageCount': imageCount > images.length ? imageCount : images.length,
+    'hidden': hidden,
     'at': at.toIso8601String(),
   };
 
@@ -104,6 +112,7 @@ class ChatMessage {
     toolName: j['toolName'] as String?,
     isError: (j['isError'] as bool?) ?? false,
     imageCount: (j['imageCount'] as int?) ?? 0,
+    hidden: (j['hidden'] as bool?) ?? false,
     at: DateTime.tryParse((j['at'] as String?) ?? ''),
   );
 
