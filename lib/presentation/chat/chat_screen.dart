@@ -234,11 +234,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ctrl.clear();
               } else if (v == 'claude') {
                 showSupervisorDialog(context, ref, widget.repo.ref);
+              } else if (v == 'cloud') {
+                _askCloudTask(s, ctrl);
               }
             },
             itemBuilder: (_) => [
               PopupMenuItem(value: 'notes', child: Text(s.repoNotes)),
               PopupMenuItem(value: 'claude', child: Text(s.claudeSupervisor)),
+              PopupMenuItem(value: 'cloud', child: Text(s.cloudAgent)),
               PopupMenuItem(value: 'clear', child: Text(s.clearChat)),
             ],
           ),
@@ -275,6 +278,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _askCloudTask(S s, ChatController ctrl) async {
+    final c = TextEditingController();
+    final task = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(s.cloudAgent),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 6,
+          decoration: InputDecoration(hintText: s.cloudTaskHint),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: Text(s.cancel)),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, c.text),
+            child: Text(s.confirm),
+          ),
+        ],
+      ),
+    );
+    if (task != null && task.trim().isNotEmpty) await ctrl.runInCloud(task);
   }
 
   List<Widget> _buildItems(BuildContext context, ChatState st, S s) {

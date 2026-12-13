@@ -25,6 +25,8 @@ import '../../domain/supervisor/supervisor.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
 import '../../data/version_checker.dart';
+import '../../data/github/cloud_agent_service.dart';
+import '../../domain/cloud/cloud_agent.dart';
 import '../../domain/report.dart';
 import '../../domain/status_question.dart';
 import '../../domain/tools/edit_guards.dart';
@@ -605,6 +607,105 @@ class ChatController extends Notifier<ChatState> {
   static String _clip(String s, int max) {
     final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
     return t.length > max ? '${t.substring(0, max)}…' : t;
+  }
+
+  /// Runs [task] inside GitHub Actions (real checkout, real build), then
+  /// opens a PR for the pushed branch. The model key goes to an Actions
+  /// secret, encrypted; it is never committed or logged.
+  Future<void> runInCloud(String task) async {
+    if (state.running || task.trim().isEmpty) return;
+    final settings = ref.read(settingsProvider);
+    final s = S(settings.languageCode);
+    final store = ref.read(secureStoreProvider);
+    _cancelled = false;
+    state = state.copyWith(running: true, error: null);
+    _history.add(ChatMessage.user(task.trim()));
+    state = state.copyWith(messages: List.of(_history));
+    try {
+      final gh = requireGitHub(ref);
+      final svc = CloudAgentService(gh);
+      final usable = await _usable(settings, store);
+      final id = state.modelId != 'auto'
+          ? state.modelId
+          : settings.workerChain.firstWhere(
+              usable.contains,
+              orElse: () => '',
+            );
+      if (id.isEmpty || !settings.models.any((m) => m.id == id)) {
+        _note(s.cloudNoModel);
+        return;
+      }
+      final model = settings.modelById(id);
+      final key = await store.aiKey(model.keyRef);
+      if (key == null || key.isEmpty || model.model.isEmpty) {
+        _note(s.cloudNoModel);
+        return;
+      }
+      if (!await svc.isInstalled(repo)) {
+        final pr = await svc.install(repo);
+        if (pr != null) {
+          _session.openPrNumber = pr.number;
+          state = state.copyWith(prNumber: pr.number);
+          _note(s.cloudInstallOpened(pr.number));
+        }
+        return;
+      }
+      await svc.uploadKey(repo, key);
+      final tree = await gh.getTree(repo);
+      final cmd = CloudAgent.buildCommandFor(tree.map((e) => e.path));
+      final slug = task
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+          .replaceAll(RegExp(r'^-+|-+$'), '');
+      final branch =
+          'ai/cloud-${slug.isEmpty ? 'task' : slug.substring(0, slug.length.clamp(0, 24))}-${DateTime.now().millisecondsSinceEpoch % 100000}';
+      _session.log('cloud agent: $branch model=${model.id} build="$cmd"');
+      _note(s.cloudStarted(model.label, cmd.isEmpty ? '-' : cmd));
+      var last = '';
+      final result = await svc.run(
+        repo,
+        task: task.trim(),
+        branch: branch,
+        model: CloudAgent.modelFor(model),
+        baseUrl: CloudAgent.baseUrlFor(model),
+        buildCmd: cmd,
+        isCancelled: () => _cancelled,
+        onStatus: (st) {
+          if (st != last) {
+            last = st;
+            _session.log('cloud run: $st');
+          }
+        },
+      );
+      if (!result.pushed) {
+        _note(s.cloudFailed(result.conclusion ?? '-', result.runUrl));
+        return;
+      }
+      final verification = switch (result.built) {
+        true => '✅ The agent ran the build in GitHub Actions and it passed.',
+        false => '⚠️ The agent could not make the build pass (see the run).',
+        null => '⚠️ No build command ran: NOT verified.',
+      };
+      final pr = await gh.openPullRequest(
+        repo,
+        title: _clip(task.trim(), 70),
+        body: '${result.summary.isEmpty ? task.trim() : result.summary}\n\n'
+            '**Verification:** $verification\n\n'
+            'Files: ${result.changed.join(', ')}\n\n'
+            'Cloud run: ${result.runUrl}',
+        head: branch,
+      );
+      _session.workingBranch = branch;
+      _session.openPrNumber = pr.number;
+      _session.verification = verification;
+      _session.commitsThisTurn = 1;
+      state = state.copyWith(prNumber: pr.number, branch: branch);
+      _note(s.cloudDone(pr.number, result.built, result.runUrl));
+    } on AppException catch (e) {
+      _note(s.cloudError(e.message));
+    } finally {
+      state = state.copyWith(running: false);
+    }
   }
 
   /// Posts an `@claude` review request (with the run trace) on the open PR.
