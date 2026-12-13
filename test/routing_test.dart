@@ -209,6 +209,29 @@ void main() {
           fetchDiff: () async => 'diff',
         );
 
+    test('outcome reports approvals so auto-merge can decide', () async {
+      TurnOutcome? out;
+      Future<void> go(TurnOrchestrator o) async {
+        out = await o.run(
+          history: [ChatMessage.user('x')],
+          systemPrompt: (p) => 's',
+          approve: (_) async => true,
+          onEvent: (_) {},
+        );
+      }
+
+      await go(make(FakeLlm([[const TextChunk('d')]]), Leader([FakeLlm([[const TextChunk('p')], [TextChunk(verdictJson('approve'))]])])));
+      expect(out!.allApproved, isTrue);
+      await go(make(FakeLlm([[const TextChunk('d')]]), null));
+      expect(out!.allApproved, isFalse);
+      await go(make(
+          FakeLlm([[const TextChunk('d')]]),
+          Leader([FakeLlm([[const TextChunk('p')], [TextChunk(verdictJson('approve'))]])]),
+          debugger: Leader([FakeLlm([[TextChunk(verdictJson('changes', issue: 'b'))]])]),
+          debugRounds: 0));
+      expect(out!.allApproved, isTrue); // debug off (0 rounds): leader alone decides
+    });
+
     Future<List<ChatMessage>> run(TurnOrchestrator o) async {
       final h = [ChatMessage.user('add a button')];
       await o.run(

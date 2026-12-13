@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/l10n.dart';
 import '../../app/providers.dart';
+import '../../data/github/github_service.dart';
 import '../../app/settings.dart';
 import '../../core/errors.dart';
 import '../../data/storage/router_store.dart';
@@ -48,6 +50,7 @@ class ChatState {
     this.limitReached = false,
     this.notice,
     this.branch,
+    this.prNumber,
   });
   final List<ChatMessage> messages;
   final String streaming;
@@ -63,6 +66,9 @@ class ChatState {
   final String? notice;
   final String? branch;
 
+  /// The PR opened in this chat (shown in the merge bar).
+  final int? prNumber;
+
   ChatState copyWith({
     List<ChatMessage>? messages,
     String? streaming,
@@ -75,6 +81,7 @@ class ChatState {
     bool? limitReached,
     Object? notice = _keep,
     String? branch,
+    int? prNumber,
   }) =>
       ChatState(
         messages: messages ?? this.messages,
@@ -89,10 +96,20 @@ class ChatState {
         limitReached: limitReached ?? this.limitReached,
         notice: identical(notice, _keep) ? this.notice : notice as String?,
         branch: branch ?? this.branch,
+        prNumber: prNumber ?? this.prNumber,
       );
 }
 
 const Object _keep = Object();
+
+/// Live status of the PR shown in the chat's merge bar.
+final prBarProvider = FutureProvider.autoDispose
+    .family<(PullRequestInfo, CiState), (RepoRef, int)>((ref, a) async {
+  final gh = requireGitHub(ref);
+  final pr = await gh.getPullRequest(a.$1, a.$2);
+  final ci = pr.isOpen ? await gh.ciState(a.$1, pr.headSha) : CiState.none;
+  return (pr, ci);
+});
 
 class ChatController extends Notifier<ChatState> {
   ChatController(this.repo);
@@ -253,7 +270,7 @@ class ChatController extends Notifier<ChatState> {
         commitsThisTurn: () => _session.commitsThisTurn,
         fetchDiff: () => gh.diffAgainstDefault(repo, _session.workingBranch!),
       );
-      await orchestrator.run(
+      final outcome = await orchestrator.run(
         history: _history,
         systemPrompt: (plan) => ContextBuilder.systemPrompt(
           repo: repo,
@@ -273,6 +290,9 @@ class ChatController extends Notifier<ChatState> {
       );
       usedWorkerId = loop.lastProviderId;
       ok = true;
+      if (settings.autoMerge && !_cancelled && _session.openPrNumber != null) {
+        await _autoMerge(gh, outcome);
+      }
       unawaited(_notifyIfBackground());
     } on QuotaException catch (e) {
       state = state.copyWith(error: ChatError(ChatErrorKind.quota, e.message));
@@ -298,8 +318,61 @@ class ChatController extends Notifier<ChatState> {
           currentTool: null,
           pending: null,
           messages: List.of(_history),
-          branch: _session.workingBranch);
+          branch: _session.workingBranch,
+          prNumber: _session.openPrNumber);
       await ref.read(chatStoreProvider).save(repo.fullName, _history);
+    }
+  }
+
+  void _note(String text) {
+    final m = ChatMessage.note(text);
+    _history.add(m);
+    state = state.copyWith(messages: List.of(_history));
+  }
+
+  /// Merges the open PR (squash) and resets the working branch so the next
+  /// task starts on a fresh `ai/...` branch.
+  Future<void> mergeOpenPr() async {
+    final n = _session.openPrNumber ?? state.prNumber;
+    if (n == null) return;
+    await requireGitHub(ref).mergePullRequest(repo, n);
+    _session.openPrNumber = null;
+    _session.workingBranch = null;
+  }
+
+  Future<void> _autoMerge(GitHubService gh, TurnOutcome outcome) async {
+    final s = S(ref.read(settingsProvider).languageCode);
+    final n = _session.openPrNumber!;
+    if (!outcome.allApproved) {
+      _note(s.autoMergeStopped(s.whyNoApproval));
+      return;
+    }
+    _note(s.autoMergeWaiting);
+    state = state.copyWith(messages: List.of(_history));
+    final deadline = DateTime.now().add(const Duration(minutes: 15));
+    try {
+      while (!_cancelled) {
+        final pr = await gh.getPullRequest(repo, n);
+        if (pr.merged) return;
+        final ci = await gh.ciState(repo, pr.headSha);
+        if (ci == CiState.failure) {
+          _note(s.autoMergeStopped(s.whyCiFailed));
+          return;
+        }
+        // "none" = no checks at all: with approvals in hand, merge anyway.
+        if (ci == CiState.success || ci == CiState.none) {
+          await mergeOpenPr();
+          _note(s.autoMergeDone(n));
+          return;
+        }
+        if (DateTime.now().isAfter(deadline)) {
+          _note(s.autoMergeStopped(s.whyCiTimeout));
+          return;
+        }
+        await Future<void>.delayed(const Duration(seconds: 20));
+      }
+    } on AppException {
+      _note(s.autoMergeStopped(s.whyNotMergeable));
     }
   }
 
@@ -394,7 +467,8 @@ class ChatController extends Notifier<ChatState> {
             messages: List.of(_history),
             streaming: '',
             currentTool: null,
-            branch: _session.workingBranch);
+            branch: _session.workingBranch,
+            prNumber: _session.openPrNumber);
       case AgentToolStarted(:final call):
         state = state.copyWith(currentTool: call);
       case AgentUsageEvent(:final usage, :final providerId):

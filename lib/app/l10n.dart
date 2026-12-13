@@ -43,6 +43,21 @@ class S {
   String get geminiKey => _t('مفتاح Gemini (AI Studio)', 'Gemini API key (AI Studio)');
   String get xaiKey => _t('مفتاح xAI Grok', 'xAI Grok API key');
   String get openrouterKey => _t('مفتاح OpenRouter', 'OpenRouter API key');
+  String get autoMerge => _t('دمج تلقائي', 'Auto-merge');
+  String get autoMergeHelp => _t(
+      'يدمج التطبيق الـ PR وحده بعد نجاح الـ CI وموافقة القائد (والمراجع لو مفعّل). أي فشل يوقفه ويسألك.',
+      'Merges the PR by itself once CI passes and the leader (and debug reviewer, if on) approve. Any failure stops and asks you.');
+  String prBarTitle(int n) => _t('طلب الدمج #$n', 'Pull request #$n');
+  String get mergeNow => _t('دمج الآن', 'Merge now');
+  String get mergedOk => _t('تم الدمج ✅', 'Merged ✅');
+  String get ciWaiting => _t('بانتظار الـ CI', 'Waiting for CI');
+  String get autoMergeWaiting => _t('دمج تلقائي: بانتظار نجاح الـ CI…', 'Auto-merge: waiting for CI…');
+  String autoMergeDone(int n) => _t('✅ تم دمج PR #$n تلقائياً.', '✅ PR #$n merged automatically.');
+  String autoMergeStopped(String why) => _t('⛔ الدمج التلقائي توقف: $why. ادمج يدوياً من الزر لو تحب.', '⛔ Auto-merge stopped: $why. Merge manually with the button if you like.');
+  String get whyNoApproval => _t('القائد أو المراجع لم يوافق', 'the leader or reviewer did not approve');
+  String get whyCiFailed => _t('الـ CI فشل', 'CI failed');
+  String get whyCiTimeout => _t('الـ CI تأخر كثيراً', 'CI took too long');
+  String get whyNotMergeable => _t('الـ PR لا يمكن دمجه (تعارض؟)', 'the PR cannot be merged (conflict?)');
   String get sambanovaKey => _t('مفتاح SambaNova', 'SambaNova API key');
   String get keySlot => _t('خانة المفتاح', 'Key slot');
   String keyN(String n) => _t('المفتاح $n', 'Key $n');

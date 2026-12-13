@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../app/l10n.dart';
 import '../../app/settings.dart';
+import '../../core/errors.dart';
 import '../../domain/chat.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
@@ -180,6 +182,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ),
         if (st.running)
           LinearProgressIndicator(minHeight: 2, value: st.pending != null ? 0 : null),
+        if (st.prNumber != null) _PrBar(repo: _ref, number: st.prNumber!, busy: st.running),
         _composer(context, st, ctrl, s),
       ]),
     );
@@ -330,6 +333,100 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   tooltip: s.stop, icon: const Icon(Icons.stop), onPressed: ctrl.stop)
               : IconButton.filled(
                   tooltip: 'Send', icon: const Icon(Icons.send), onPressed: _send),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Merge bar: CI status of the chat's PR and an in-app merge button.
+class _PrBar extends ConsumerStatefulWidget {
+  const _PrBar({required this.repo, required this.number, required this.busy});
+  final RepoRef repo;
+  final int number;
+  final bool busy;
+  @override
+  ConsumerState<_PrBar> createState() => _PrBarState();
+}
+
+class _PrBarState extends ConsumerState<_PrBar> {
+  Timer? _timer;
+  bool _merging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 20),
+        (_) => ref.invalidate(prBarProvider((widget.repo, widget.number))));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _merge(S s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        content: Text(s.mergeConfirm),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(s.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(s.confirm)),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _merging = true);
+    try {
+      await ref.read(chatControllerProvider(widget.repo).notifier).mergeOpenPr();
+    } on AppException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _merging = false);
+        ref.invalidate(prBarProvider((widget.repo, widget.number)));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final data = ref.watch(prBarProvider((widget.repo, widget.number)));
+    final info = data.value;
+    if (info == null) return const SizedBox.shrink();
+    final (pr, ci) = info;
+    final ciText = switch (ci) {
+      CiState.success => s.ciPassing,
+      CiState.failure => s.ciFailing,
+      CiState.pending => s.ciWaiting,
+      CiState.none => s.ciNone,
+    };
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Row(children: [
+          Expanded(
+            child: Text(
+              pr.merged
+                  ? '${s.prBarTitle(pr.number)} · ${s.mergedOk}'
+                  : pr.isOpen
+                      ? '${s.prBarTitle(pr.number)} · $ciText'
+                      : '${s.prBarTitle(pr.number)} · ${s.stateClosed}',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+          if (pr.isOpen)
+            FilledButton.icon(
+              icon: const Icon(Icons.merge),
+              label: Text(s.mergeNow),
+              onPressed: (_merging || widget.busy || ci == CiState.failure) ? null : () => _merge(s),
+            ),
         ]),
       ),
     );
