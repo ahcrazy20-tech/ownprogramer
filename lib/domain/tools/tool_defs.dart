@@ -1,0 +1,87 @@
+import '../llm/llm_provider.dart';
+
+Map<String, dynamic> _obj(Map<String, dynamic> props, [List<String> required = const []]) =>
+    {'type': 'object', 'properties': props, if (required.isNotEmpty) 'required': required};
+
+Map<String, dynamic> _str(String d) => {'type': 'string', 'description': d};
+
+/// Tool names, shared between definitions, executor and UI.
+class ToolNames {
+  static const listFiles = 'list_files';
+  static const readFile = 'read_file';
+  static const searchCode = 'search_code';
+  static const createOrUpdateFiles = 'create_or_update_files';
+  static const deleteFile = 'delete_file';
+  static const createBranch = 'create_branch';
+  static const openPullRequest = 'open_pull_request';
+  static const listWorkflows = 'list_workflows';
+  static const runWorkflow = 'run_workflow';
+  static const getRunStatus = 'get_run_status';
+  static const getRunLogs = 'get_run_logs';
+  static const remember = 'remember';
+
+  static const writes = {createOrUpdateFiles, deleteFile};
+}
+
+/// All worker tools, defined once. Providers adapt this list to their format.
+final List<ToolSpec> workerTools = [
+  ToolSpec(ToolNames.listFiles, 'List files and folders in a directory of the repo.',
+      _obj({'path': _str('Directory path, "" or "/" for the root.')})),
+  ToolSpec(ToolNames.readFile, 'Read a text file (large files are truncated).',
+      _obj({'path': _str('File path')}, ['path'])),
+  ToolSpec(ToolNames.searchCode, 'Search code in the repository for a text query.',
+      _obj({'query': _str('Text to search for')}, ['query'])),
+  ToolSpec(
+      ToolNames.createOrUpdateFiles,
+      'Create or overwrite files in ONE commit on the working branch. '
+      'Always send the full new content of each file. The user must approve.',
+      _obj({
+        'files': {
+          'type': 'array',
+          'description': 'Files to write.',
+          'items': _obj({
+            'path': _str('File path'),
+            'content': _str('Complete file content'),
+          }, ['path', 'content']),
+        },
+        'commit_message': _str('Short commit message'),
+      }, ['files', 'commit_message'])),
+  ToolSpec(ToolNames.deleteFile, 'Delete a file on the working branch. The user must approve.',
+      _obj({
+        'path': _str('File path'),
+        'commit_message': _str('Short commit message'),
+      }, ['path'])),
+  ToolSpec(
+      ToolNames.createBranch,
+      'Create the working branch ai/<short-task-name> from the default branch. '
+      'Must be called before any write.',
+      _obj({'name': _str('Short task name, e.g. fix-login-bug')}, ['name'])),
+  ToolSpec(
+      ToolNames.openPullRequest,
+      'Open a pull request from the working branch into the default branch.',
+      _obj({
+        'title': _str('PR title'),
+        'body': _str('PR description in Markdown'),
+      }, ['title', 'body'])),
+  ToolSpec(ToolNames.listWorkflows, 'List GitHub Actions workflows of the repo.', _obj({})),
+  ToolSpec(
+      ToolNames.runWorkflow,
+      'Trigger a workflow via workflow_dispatch. Returns the new run id when found.',
+      _obj({
+        'workflow': _str('Workflow file name (e.g. build-apk.yml) or id'),
+        'ref': _str('Branch to run on; defaults to the working branch'),
+        'inputs': {'type': 'object', 'description': 'Workflow inputs (optional)'},
+      }, ['workflow'])),
+  ToolSpec(
+      ToolNames.getRunStatus,
+      'Get the status of a workflow run. Use wait_seconds (max 60) to wait for completion.',
+      _obj({
+        'run_id': {'type': 'integer', 'description': 'Run id'},
+        'wait_seconds': {'type': 'integer', 'description': 'Seconds to wait (0-60)'},
+      }, ['run_id'])),
+  ToolSpec(ToolNames.getRunLogs, 'Get only the failing step tail of a run\'s logs.',
+      _obj({'run_id': {'type': 'integer', 'description': 'Run id'}}, ['run_id'])),
+  ToolSpec(ToolNames.remember,
+      'Save a short, durable note about this repo (stack, build commands, conventions).',
+      _obj({'note': _str('One or two sentences')}, ['note'])),
+];

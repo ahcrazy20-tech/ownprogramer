@@ -1,0 +1,204 @@
+import 'package:flutter/widgets.dart';
+
+/// Tiny hand-rolled localization (Arabic default, English). Adding a string =
+/// adding one getter, no code generation required.
+class S {
+  const S(this.code);
+  final String code;
+  bool get isAr => code == 'ar';
+
+  static S of(BuildContext context) =>
+      S(Localizations.localeOf(context).languageCode);
+
+  String _t(String ar, String en) => isAr ? ar : en;
+
+  // General
+  String get appName => 'RepoPilot';
+  String get settings => _t('الإعدادات', 'Settings');
+  String get cancel => _t('إلغاء', 'Cancel');
+  String get ok => _t('تمام', 'OK');
+  String get save => _t('حفظ', 'Save');
+  String get retry => _t('إعادة المحاولة', 'Retry');
+  String get close => _t('إغلاق', 'Close');
+  String get refresh => _t('تحديث', 'Refresh');
+  String get none => _t('بدون', 'None');
+  String get confirm => _t('تأكيد', 'Confirm');
+  String get copy => _t('نسخ', 'Copy');
+  String error(String m) => _t('حصل خطأ: $m', 'Error: $m');
+
+  // Onboarding
+  String get welcome => _t('أهلاً بيك في RepoPilot', 'Welcome to RepoPilot');
+  String get welcomeSub => _t(
+      'اتكلم مع الذكاء الاصطناعي وخليه يعدّل الكود في ريبوهات GitHub بتاعتك من الموبايل.',
+      'Chat with AI that edits your GitHub repos from your phone.');
+  String get githubToken => _t('GitHub Personal Access Token', 'GitHub Personal Access Token');
+  String get githubTokenHelp => _t(
+      'اعمل Fine-grained token بصلاحيات Read/Write على: Contents, Pull requests, Actions, Workflows (و Metadata للقراءة). بيتخزن مشفّر على جهازك بس.',
+      'Create a fine-grained token with Read/Write on: Contents, Pull requests, Actions, Workflows (plus Metadata read). It is stored encrypted on this device only.');
+  String get createToken => _t('إنشاء Token من GitHub', 'Create token on GitHub');
+  String get aiKeys => _t('مفاتيح الذكاء الاصطناعي (اختياري دلوقتي)', 'AI keys (optional for now)');
+  String get aiKeysHelp => _t(
+      'ممكن تضيفها بعدين من الإعدادات. مفتاح Gemini المجاني من Google AI Studio كفاية للبداية.',
+      'You can add these later in Settings. A free Gemini key from Google AI Studio is enough to start.');
+  String get geminiKey => _t('مفتاح Gemini (AI Studio)', 'Gemini API key (AI Studio)');
+  String get xaiKey => _t('مفتاح xAI Grok', 'xAI Grok API key');
+  String get openrouterKey => _t('مفتاح OpenRouter', 'OpenRouter API key');
+  String get continueBtn => _t('كمّل', 'Continue');
+  String get signingIn => _t('بتأكد من الـ Token...', 'Verifying token...');
+
+  // Repos
+  String get chooseRepo => _t('اختار ريبو', 'Choose a repository');
+  String get searchRepos => _t('ابحث عن ريبو', 'Search repositories');
+  String get recent => _t('الأخيرة', 'Recent');
+  String get noRepos => _t('مفيش ريبوهات', 'No repositories found');
+  String get privateRepo => _t('خاص', 'Private');
+
+  // Tabs
+  String get chat => _t('المحادثة', 'Chat');
+  String get files => _t('الملفات', 'Files');
+  String get prsActions => _t('PRs و Actions', 'PRs & Actions');
+
+  // Files
+  String get emptyDir => _t('المجلد فاضي', 'Empty directory');
+  String get root => _t('الجذر', 'Root');
+
+  // Chat
+  String get typeMessage => _t('اكتب مهمتك...', 'Describe your task...');
+  String get emptyChatHint => _t(
+      'اطلب أي تعديل: "ضيف شاشة إعدادات"، "اصلح الـ build"، "اشرحلي هيكل المشروع".\nمش هيتكتب أي حاجة على الفرع الرئيسي، كل مهمة ليها فرع و PR.',
+      'Ask for anything: "add a settings screen", "fix the build", "explain this repo".\nNothing is written to the default branch; every task gets its own branch and PR.');
+  String get stop => _t('إيقاف', 'Stop');
+  String get thinking => _t('بيفكر...', 'Thinking...');
+  String get running => _t('بينفّذ', 'Running');
+  String get approveCommit => _t('وافق واعمل Commit', 'Approve & commit');
+  String get reject => _t('ارفض', 'Reject');
+  String get approvalTitle => _t('مراجعة التعديلات', 'Review changes');
+  String commitTo(String b) => _t('Commit على الفرع $b', 'Commit to $b');
+  String filesCount(int n) => _t('$n ملف', '$n file(s)');
+  String get riskyTitle => _t('تعديل حساس، راجعه كويس', 'Sensitive change, review carefully');
+  String get understand => _t('فاهم وموافق', 'I understand and agree');
+  String reason(String k) => switch (k) {
+        'deletesFiles' => _t('بيمسح ملفات', 'Deletes files'),
+        'manyFiles' => _t('عدد ملفات كبير', 'Touches many files'),
+        'largeChange' => _t('تعديل كبير جداً', 'Very large change'),
+        'touchesWorkflows' => _t('بيعدّل ملفات CI/Actions', 'Modifies CI workflows'),
+        _ => k,
+      };
+  String get newFile => _t('جديد', 'new');
+  String get deletedFile => _t('محذوف', 'deleted');
+  String get args => _t('المدخلات', 'Arguments');
+  String get result => _t('النتيجة', 'Result');
+  String get model => _t('الموديل', 'Model');
+  String tokens(int n) => _t('$n توكن', '$n tokens');
+  String get clearChat => _t('مسح المحادثة', 'Clear chat');
+  String get repoNotes => _t('ملاحظات الريبو', 'Repo notes');
+  String get repoNotesHint => _t(
+      'معلومات دايمة عن المشروع (اللغة، أوامر البناء، قواعد). بتتبعت للموديل مع كل رسالة.',
+      'Durable facts about this project (stack, build commands, rules). Sent with every request.');
+  String switchedModel(String m) => _t('اتحوّل لموديل بديل: $m', 'Switched to fallback: $m');
+  String get quotaTitle => _t('خلصت الحصة أو في ضغط (429)', 'Quota exhausted or rate limited (429)');
+  String get quotaHelp => _t(
+      'جرّب موديل تاني أو اختار موديل بديل تلقائي من الإعدادات.',
+      'Try another model, or set an automatic fallback model in Settings.');
+  String get switchModel => _t('غيّر الموديل', 'Switch model');
+  String get budgetReached => _t('وصلت للحد الأقصى للتوكنز في المحادثة دي', 'Token budget for this chat reached');
+  String get raiseBudget => _t('زوّد الحد من الإعدادات أو امسح المحادثة.', 'Raise the budget in Settings or clear the chat.');
+  String limitReached(int n) => _t('وصل للحد الأقصى ($n استدعاء أداة). تكمّل؟', 'Reached the $n tool-call limit. Continue?');
+  String get continueWork => _t('كمّل', 'Continue');
+  String get voiceUnavailable => _t('الإدخال الصوتي مش متاح', 'Voice input unavailable');
+  String get listening => _t('بسمعك...', 'Listening...');
+  String get branchLabel => _t('الفرع', 'Branch');
+  String get toolListFiles => _t('عرض الملفات', 'List files');
+  String toolTitle(String name) => switch (name) {
+        'list_files' => _t('عرض الملفات', 'List files'),
+        'read_file' => _t('قراءة ملف', 'Read file'),
+        'search_code' => _t('بحث في الكود', 'Search code'),
+        'create_or_update_files' => _t('كتابة ملفات', 'Write files'),
+        'delete_file' => _t('حذف ملف', 'Delete file'),
+        'create_branch' => _t('إنشاء فرع', 'Create branch'),
+        'open_pull_request' => _t('فتح Pull Request', 'Open pull request'),
+        'list_workflows' => _t('عرض الـ workflows', 'List workflows'),
+        'run_workflow' => _t('تشغيل workflow', 'Run workflow'),
+        'get_run_status' => _t('حالة التشغيل', 'Run status'),
+        'get_run_logs' => _t('لوج التشغيل', 'Run logs'),
+        'remember' => _t('حفظ ملاحظة', 'Save note'),
+        _ => name,
+      };
+
+  // PRs & Actions
+  String get pullRequests => _t('Pull Requests', 'Pull Requests');
+  String get actions => _t('Actions', 'Actions');
+  String get noPrs => _t('مفيش Pull Requests', 'No pull requests');
+  String get noRuns => _t('مفيش تشغيلات', 'No workflow runs');
+  String get merge => _t('دمج (Squash)', 'Merge (squash)');
+  String get mergeConfirm => _t('تدمج الـ PR ده في الفرع الرئيسي؟', 'Merge this PR into the default branch?');
+  String get undo => _t('تراجع', 'Undo');
+  String get undoOpenConfirm => _t('هيتقفل الـ PR ويتمسح الفرع بتاعه. متأكد؟', 'This closes the PR and deletes its branch. Sure?');
+  String get undoMergedConfirm => _t('هيتفتح PR جديد بيرجّع التعديلات دي. متأكد؟', 'This opens a new PR that reverts these changes. Sure?');
+  String get openOnGitHub => _t('افتح على GitHub', 'Open on GitHub');
+  String get changedFiles => _t('الملفات المتغيّرة', 'Changed files');
+  String get runWorkflow => _t('شغّل workflow', 'Run workflow');
+  String get rerunFailed => _t('أعد تشغيل الفاشل', 'Re-run failed jobs');
+  String get rerunAll => _t('أعد التشغيل كله', 'Re-run all');
+  String get fixWithAi => _t('اصلحه بالـ AI', 'Fix with AI');
+  String get failingLogs => _t('لوج الخطوة الفاشلة', 'Failing step log');
+  String get loadLogs => _t('حمّل اللوج', 'Load log');
+  String get jobs => _t('المهام', 'Jobs');
+  String get stateOpen => _t('مفتوح', 'Open');
+  String get stateMerged => _t('اتدمج', 'Merged');
+  String get stateClosed => _t('مقفول', 'Closed');
+  String get ciPassing => _t('ناجح', 'Passing');
+  String get ciFailing => _t('فاشل', 'Failing');
+  String get ciPending => _t('شغال', 'Running');
+  String get ciNone => _t('بدون فحوصات', 'No checks');
+  String runState(String status, String? conclusion) {
+    if (status != 'completed') return status == 'queued' ? _t('في الانتظار', 'Queued') : _t('شغال', 'Running');
+    return switch (conclusion) {
+      'success' => _t('نجح', 'Success'),
+      'failure' => _t('فشل', 'Failed'),
+      'cancelled' => _t('اتلغى', 'Cancelled'),
+      'skipped' => _t('اتخطى', 'Skipped'),
+      _ => conclusion ?? '-',
+    };
+  }
+  String get done => _t('تم', 'Done');
+  String get triggered => _t('اتبعت طلب التشغيل', 'Workflow triggered');
+  String get noWorkflows => _t('مفيش workflows قابلة للتشغيل اليدوي', 'No workflows found');
+  String get revertOpened => _t('اتفتح PR للتراجع', 'Revert PR opened');
+  String fixRunPrompt(int id, String name) => _t(
+      'التشغيل رقم $id ("$name") فشل. اقرا اللوج بتاعه، شوف السبب، اصلحه في فرع جديد، وافتح PR.',
+      'Workflow run $id ("$name") failed. Read its logs, find the cause, fix it on a new branch and open a PR.');
+
+  // Settings
+  String get language => _t('اللغة', 'Language');
+  String get theme => _t('المظهر', 'Theme');
+  String get dark => _t('داكن', 'Dark');
+  String get light => _t('فاتح', 'Light');
+  String get system => _t('حسب الجهاز', 'System');
+  String get defaultModel => _t('الموديل الافتراضي', 'Default model');
+  String get fallbackModel => _t('الموديل البديل (لو الحصة خلصت)', 'Fallback model (on quota errors)');
+  String get models => _t('الموديلات والمفاتيح', 'Models & keys');
+  String get apiKey => _t('مفتاح API', 'API key');
+  String get keySaved => _t('المفتاح محفوظ', 'Key saved');
+  String get keyMissing => _t('مفيش مفتاح', 'No key');
+  String get modelName => _t('اسم الموديل', 'Model name');
+  String get baseUrl => _t('Base URL', 'Base URL');
+  String get tokenBudget => _t('حد التوكنز لكل محادثة', 'Token budget per chat');
+  String get unlimited => _t('بدون حد', 'Unlimited');
+  String get usage => _t('الاستخدام', 'Usage');
+  String get totalTokens => _t('إجمالي التوكنز', 'Total tokens');
+  String get resetUsage => _t('تصفير العداد', 'Reset counters');
+  String get notifications => _t('الإشعارات', 'Notifications');
+  String get updates => _t('التحديثات', 'Updates');
+  String currentVersion(String v) => _t('النسخة الحالية: $v', 'Current version: $v');
+  String get checkUpdates => _t('دوّر على تحديث', 'Check for updates');
+  String get upToDate => _t('إنت على آخر نسخة', 'You are up to date');
+  String updateAvailable(String v) => _t('في تحديث جديد ($v)', 'Update available ($v)');
+  String get download => _t('نزّل وثبّت', 'Download & install');
+  String get later => _t('بعدين', 'Later');
+  String get downloading => _t('بينزّل...', 'Downloading...');
+  String get installPrompt => _t('هيفتح مثبّت أندرويد. لو طلب إذن "التثبيت من مصدر غير معروف" وافق عليه.', 'Android\'s installer will open. If asked, allow installing from this app.');
+  String get signOut => _t('تسجيل الخروج', 'Sign out');
+  String get signOutConfirm => _t('هتتمسح كل المفاتيح من الجهاز. متأكد؟', 'This removes all stored keys from this device. Sure?');
+  String get about => _t('عن التطبيق', 'About');
+}

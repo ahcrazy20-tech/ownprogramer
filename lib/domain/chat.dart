@@ -1,0 +1,92 @@
+import 'dart:convert';
+
+enum ChatRole { user, assistant, tool }
+
+class ToolCall {
+  ToolCall({
+    required this.id,
+    required this.name,
+    required this.args,
+    this.meta = const {},
+  });
+  final String id;
+  final String name;
+  final Map<String, dynamic> args;
+
+  /// Provider-specific data that must be echoed back (e.g. Gemini thoughtSignature).
+  final Map<String, dynamic> meta;
+
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'name': name, 'args': args, 'meta': meta};
+
+  factory ToolCall.fromJson(Map<String, dynamic> j) => ToolCall(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        args: Map<String, dynamic>.from(j['args'] as Map? ?? {}),
+        meta: Map<String, dynamic>.from(j['meta'] as Map? ?? {}),
+      );
+}
+
+class ChatMessage {
+  ChatMessage({
+    required this.role,
+    this.text = '',
+    this.toolCalls = const [],
+    this.toolCallId,
+    this.toolName,
+    this.isError = false,
+    DateTime? at,
+  }) : at = at ?? DateTime.now();
+
+  final ChatRole role;
+  final String text;
+  final List<ToolCall> toolCalls;
+
+  /// For role == tool: which call this answers.
+  final String? toolCallId;
+  final String? toolName;
+  final bool isError;
+  final DateTime at;
+
+  factory ChatMessage.user(String text) =>
+      ChatMessage(role: ChatRole.user, text: text);
+
+  factory ChatMessage.toolResult(ToolCall call, String content,
+          {bool isError = false}) =>
+      ChatMessage(
+        role: ChatRole.tool,
+        text: content,
+        toolCallId: call.id,
+        toolName: call.name,
+        isError: isError,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'role': role.name,
+        'text': text,
+        'toolCalls': toolCalls.map((c) => c.toJson()).toList(),
+        'toolCallId': toolCallId,
+        'toolName': toolName,
+        'isError': isError,
+        'at': at.toIso8601String(),
+      };
+
+  factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
+        role: ChatRole.values.firstWhere((r) => r.name == j['role']),
+        text: (j['text'] as String?) ?? '',
+        toolCalls: ((j['toolCalls'] as List?) ?? [])
+            .map((e) => ToolCall.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+        toolCallId: j['toolCallId'] as String?,
+        toolName: j['toolName'] as String?,
+        isError: (j['isError'] as bool?) ?? false,
+        at: DateTime.tryParse((j['at'] as String?) ?? ''),
+      );
+
+  static String encodeList(List<ChatMessage> l) =>
+      jsonEncode(l.map((m) => m.toJson()).toList());
+
+  static List<ChatMessage> decodeList(String s) => (jsonDecode(s) as List)
+      .map((e) => ChatMessage.fromJson(Map<String, dynamic>.from(e as Map)))
+      .toList();
+}

@@ -1,0 +1,465 @@
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+
+import '../../app/l10n.dart';
+import '../../app/settings.dart';
+import '../../domain/chat.dart';
+import '../../domain/entities.dart';
+import '../../domain/tools/tool_defs.dart';
+import '../common/code_view.dart';
+import 'approval_card.dart';
+import 'chat_controller.dart';
+import 'notes_screen.dart';
+
+class ChatScreen extends ConsumerStatefulWidget {
+  const ChatScreen({super.key, required this.repo});
+  final RepoInfo repo;
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+  final _speech = SpeechToText();
+  bool _speechReady = false;
+  bool _listening = false;
+
+  RepoRef get _ref => widget.repo.ref;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _scroll.dispose();
+    _speech.cancel();
+    super.dispose();
+  }
+
+  void _scrollDown() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.animateTo(_scroll.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 150), curve: Curves.easeOut);
+      }
+    });
+  }
+
+  void _send() {
+    final t = _input.text;
+    if (t.trim().isEmpty) return;
+    _input.clear();
+    ref.read(chatControllerProvider(_ref).notifier).send(t);
+  }
+
+  Future<void> _toggleVoice() async {
+    final s = S.of(context);
+    if (_listening) {
+      await _speech.stop();
+      setState(() => _listening = false);
+      return;
+    }
+    if (!_speechReady) {
+      _speechReady = await _speech.initialize(
+        onStatus: (st) {
+          if ((st == 'done' || st == 'notListening') && mounted) {
+            setState(() => _listening = false);
+          }
+        },
+        onError: (_) {
+          if (mounted) setState(() => _listening = false);
+        },
+      );
+    }
+    if (!_speechReady) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(s.voiceUnavailable)));
+      }
+      return;
+    }
+    final isAr = ref.read(settingsProvider).languageCode == 'ar';
+    setState(() => _listening = true);
+    await _speech.listen(
+      listenOptions: SpeechListenOptions(localeId: isAr ? 'ar_EG' : 'en_US'),
+      onResult: (r) {
+        _input.text = r.recognizedWords;
+        _input.selection = TextSelection.collapsed(offset: _input.text.length);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final st = ref.watch(chatControllerProvider(_ref));
+    final ctrl = ref.read(chatControllerProvider(_ref).notifier);
+    final settings = ref.watch(settingsProvider);
+    ref.listen(chatControllerProvider(_ref), (_, _) => _scrollDown());
+
+    final items = _buildItems(context, st, s);
+    final budget = settings.tokenBudget;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(widget.repo.name, style: const TextStyle(fontSize: 16)),
+          Text(
+            [
+              if (st.branch != null) st.branch!,
+              budget > 0 ? '${st.chatTokens}/$budget' : s.tokens(st.chatTokens),
+            ].join(' · '),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ]),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: s.model,
+            icon: const Icon(Icons.smart_toy_outlined),
+            initialValue: st.modelId,
+            onSelected: ctrl.setModel,
+            itemBuilder: (_) => [
+              for (final m in settings.models)
+                CheckedPopupMenuItem(
+                    value: m.id, checked: m.id == st.modelId, child: Text(m.label)),
+            ],
+          ),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'notes') {
+                Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => NotesScreen(repo: widget.repo.ref)));
+              } else if (v == 'clear') {
+                ctrl.clear();
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'notes', child: Text(s.repoNotes)),
+              PopupMenuItem(value: 'clear', child: Text(s.clearChat)),
+            ],
+          ),
+        ],
+      ),
+      body: Column(children: [
+        Expanded(
+          child: items.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Text(s.emptyChatHint,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Theme.of(context).hintColor)),
+                  ),
+                )
+              : ListView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.all(12),
+                  children: items,
+                ),
+        ),
+        if (st.running)
+          LinearProgressIndicator(minHeight: 2, value: st.pending != null ? 0 : null),
+        _composer(context, st, ctrl, s),
+      ]),
+    );
+  }
+
+  List<Widget> _buildItems(BuildContext context, ChatState st, S s) {
+    final out = <Widget>[];
+    final results = {
+      for (final m in st.messages)
+        if (m.role == ChatRole.tool && m.toolCallId != null) m.toolCallId!: m,
+    };
+    for (final m in st.messages) {
+      switch (m.role) {
+        case ChatRole.user:
+          out.add(_Bubble(text: m.text, mine: true));
+        case ChatRole.assistant:
+          if (m.text.trim().isNotEmpty) out.add(_Bubble(text: m.text, mine: false));
+          for (final c in m.toolCalls) {
+            out.add(ToolCard(call: c, result: results[c.id], running: st.currentTool?.id == c.id));
+          }
+        case ChatRole.tool:
+          break;
+      }
+    }
+    if (st.streaming.isNotEmpty) out.add(_Bubble(text: st.streaming, mine: false));
+    if (st.running && st.streaming.isEmpty && st.currentTool == null && st.pending == null) {
+      out.add(Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text(s.thinking, style: TextStyle(color: Theme.of(context).hintColor))));
+    }
+    if (st.notice != null) {
+      out.add(_Info(icon: Icons.swap_horiz, text: s.switchedModel(st.notice!)));
+    }
+    final p = st.pending;
+    if (p != null) {
+      out.add(ApprovalCard(
+        key: ValueKey(p.hashCode),
+        request: p.request,
+        onDecision: ref.read(chatControllerProvider(_ref).notifier).resolveApproval,
+      ));
+    }
+    if (st.limitReached && !st.running) {
+      out.add(Card(
+        child: ListTile(
+          leading: const Icon(Icons.pause_circle_outline),
+          title: Text(s.limitReached(15)),
+          trailing: FilledButton(
+              onPressed: () =>
+                  ref.read(chatControllerProvider(_ref).notifier).send('continue'),
+              child: Text(s.continueWork)),
+        ),
+      ));
+    }
+    final err = st.error;
+    if (err != null) out.add(_errorCard(context, err, s));
+    return out;
+  }
+
+  Widget _errorCard(BuildContext context, ChatError err, S s) {
+    final scheme = Theme.of(context).colorScheme;
+    final ctrl = ref.read(chatControllerProvider(_ref).notifier);
+    final settings = ref.read(settingsProvider);
+    final title = switch (err.kind) {
+      ChatErrorKind.quota => s.quotaTitle,
+      ChatErrorKind.budget => s.budgetReached,
+      _ => s.error(err.message),
+    };
+    return Card(
+      color: scheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: TextStyle(color: scheme.onErrorContainer, fontWeight: FontWeight.w600)),
+          if (err.kind == ChatErrorKind.quota) ...[
+            const SizedBox(height: 4),
+            Text(s.quotaHelp, style: TextStyle(color: scheme.onErrorContainer)),
+          ],
+          if (err.kind == ChatErrorKind.budget) ...[
+            const SizedBox(height: 4),
+            Text(s.raiseBudget, style: TextStyle(color: scheme.onErrorContainer)),
+          ],
+          if (err.kind == ChatErrorKind.quota || err.kind == ChatErrorKind.auth)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(err.message,
+                  style: TextStyle(color: scheme.onErrorContainer, fontSize: 12)),
+            ),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            if (err.kind != ChatErrorKind.budget)
+              FilledButton.tonal(onPressed: ctrl.retry, child: Text(s.retry)),
+            if (err.kind == ChatErrorKind.quota || err.kind == ChatErrorKind.auth)
+              for (final m in settings.models.where((m) => m.id != ref.read(chatControllerProvider(_ref)).modelId))
+                OutlinedButton(
+                    onPressed: () {
+                      ctrl.setModel(m.id);
+                      ctrl.retry();
+                    },
+                    child: Text(m.label)),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _composer(BuildContext context, ChatState st, ChatController ctrl, S s) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(
+            child: TextField(
+              controller: _input,
+              minLines: 1,
+              maxLines: 6,
+              textInputAction: TextInputAction.newline,
+              decoration: InputDecoration(
+                hintText: _listening ? s.listening : s.typeMessage,
+                border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(24))),
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: s.listening,
+            icon: Icon(_listening ? Icons.mic : Icons.mic_none,
+                color: _listening ? Theme.of(context).colorScheme.error : null),
+            onPressed: st.running ? null : _toggleVoice,
+          ),
+          st.running
+              ? IconButton.filled(
+                  tooltip: s.stop, icon: const Icon(Icons.stop), onPressed: ctrl.stop)
+              : IconButton.filled(
+                  tooltip: 'Send', icon: const Icon(Icons.send), onPressed: _send),
+        ]),
+      ),
+    );
+  }
+}
+
+class _Info extends StatelessWidget {
+  const _Info({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Icon(icon, size: 16),
+          const SizedBox(width: 6),
+          Expanded(child: Text(text, style: Theme.of(context).textTheme.bodySmall)),
+        ]),
+      );
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.text, required this.mine});
+  final String text;
+  final bool mine;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Align(
+      alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.92),
+        decoration: BoxDecoration(
+          color: mine ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: MessageText(text),
+      ),
+    );
+  }
+}
+
+/// Plain text with ``` fenced code blocks rendered as highlighted code.
+class MessageText extends StatelessWidget {
+  const MessageText(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = <Widget>[];
+    final fence = RegExp(r'```([A-Za-z0-9_+\-]*)\n([\s\S]*?)```');
+    var last = 0;
+    for (final m in fence.allMatches(text)) {
+      if (m.start > last) parts.add(_plain(text.substring(last, m.start)));
+      parts.add(Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: CodeView(
+            code: m.group(2)!.trimRight(),
+            language: m.group(1)!.isEmpty ? null : m.group(1)),
+      ));
+      last = m.end;
+    }
+    if (last < text.length) parts.add(_plain(text.substring(last)));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: parts);
+  }
+
+  Widget _plain(String t) {
+    final trimmed = t.trim();
+    return trimmed.isEmpty ? const SizedBox.shrink() : SelectableText(trimmed);
+  }
+}
+
+/// Collapsible card for one tool call and its result.
+class ToolCard extends StatelessWidget {
+  const ToolCard({super.key, required this.call, this.result, this.running = false});
+  final ToolCall call;
+  final ChatMessage? result;
+  final bool running;
+
+  String get _summary {
+    final a = call.args;
+    switch (call.name) {
+      case ToolNames.createOrUpdateFiles:
+        final files = (a['files'] as List?) ?? [];
+        return files.map((f) => f is Map ? f['path'] : '').join(', ');
+      case ToolNames.listFiles:
+      case ToolNames.readFile:
+      case ToolNames.deleteFile:
+        return '${a['path'] ?? '/'}';
+      case ToolNames.searchCode:
+        return '${a['query'] ?? ''}';
+      case ToolNames.createBranch:
+        return '${a['name'] ?? ''}';
+      case ToolNames.openPullRequest:
+        return '${a['title'] ?? ''}';
+      case ToolNames.runWorkflow:
+        return '${a['workflow'] ?? ''}';
+      case ToolNames.getRunStatus:
+      case ToolNames.getRunLogs:
+        return '#${a['run_id'] ?? ''}';
+      default:
+        return '';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final isErr = result?.isError ?? false;
+    final icon = running || result == null
+        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+        : Icon(isErr ? Icons.error_outline : Icons.check_circle_outline,
+            size: 18, color: isErr ? scheme.error : scheme.primary);
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 3),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          dense: true,
+          leading: icon,
+          title: Text(s.toolTitle(call.name), style: const TextStyle(fontSize: 14)),
+          subtitle: _summary.isEmpty
+              ? null
+              : Text(_summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(s.args, style: Theme.of(context).textTheme.labelSmall),
+            CodeView(
+                code: const JsonEncoder.withIndent('  ').convert(_shortArgs(call.args)),
+                language: 'json',
+                maxLines: 40),
+            if (result != null) ...[
+              const SizedBox(height: 8),
+              Row(children: [
+                Text(s.result, style: Theme.of(context).textTheme.labelSmall),
+                const Spacer(),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.copy, size: 16),
+                  tooltip: s.copy,
+                  onPressed: () => Clipboard.setData(ClipboardData(text: result!.text)),
+                ),
+              ]),
+              CodeView(code: result!.text, maxLines: 40),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// File contents can be huge; show a shortened copy in the card.
+  static Object? _shortArgs(Object? v) {
+    if (v is String) return v.length > 400 ? '${v.substring(0, 400)}…' : v;
+    if (v is List) return v.map(_shortArgs).toList();
+    if (v is Map) return v.map((k, e) => MapEntry(k, _shortArgs(e)));
+    return v;
+  }
+}
