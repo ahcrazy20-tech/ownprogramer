@@ -119,7 +119,7 @@ class GeminiProvider implements LlmProvider {
         ),
       );
     } on DioException catch (e) {
-      throw LlmException('Gemini network error: ${e.message}');
+      throw LlmNetworkException('Gemini network error: ${e.message}');
     }
     if (res.statusCode != 200) await throwLlmError(res, 'Gemini');
 

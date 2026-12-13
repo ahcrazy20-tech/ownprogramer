@@ -65,6 +65,13 @@ class SettingsNotifier extends Notifier<AppSettings> {
     if (stored != null) {
       try {
         models = ModelConfig.decodeList(stored);
+        // Presets added in later versions (e.g. Mistral) appear automatically.
+        for (final d in ModelConfig.defaults) {
+          if (!models.any((m) => m.id == d.id)) {
+            final at = models.indexWhere((m) => m.id == 'custom');
+            models = [...models]..insert(at < 0 ? models.length : at, d);
+          }
+        }
       } catch (_) {}
     }
     final fb = _p.getString('fallback_model');

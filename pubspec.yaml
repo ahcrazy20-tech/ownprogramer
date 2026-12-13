@@ -10,6 +10,7 @@ dependencies:
   dio: ^5.11.1
   flutter:
     sdk: flutter
+  flutter_foreground_task: ^11.0.3
   flutter_local_notifications: ^23.0.4
   flutter_localizations:
     sdk: flutter

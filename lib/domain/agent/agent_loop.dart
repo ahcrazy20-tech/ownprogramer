@@ -3,6 +3,7 @@ import '../chat.dart';
 import '../llm/llm_provider.dart';
 import '../tools/tool_executor.dart';
 import 'approval.dart';
+import 'history_compactor.dart';
 
 sealed class AgentEvent {
   const AgentEvent();
@@ -59,7 +60,16 @@ class AgentLoop {
     required this.executor,
     required this.tools,
     this.maxToolCalls = 15,
-  }) : assert(providers.isNotEmpty);
+    this.maxNetworkRetries = 2,
+    this.retryDelay = const Duration(seconds: 2),
+    HistoryCompactor? compactor,
+  })  : assert(providers.isNotEmpty),
+        compactor = compactor ?? HistoryCompactor();
+
+  /// Connection drops are retried this many times before giving up.
+  final int maxNetworkRetries;
+  final Duration retryDelay;
+  final HistoryCompactor compactor;
 
   /// Primary first, then fallbacks used automatically on quota (429) errors.
   final List<LlmProvider> providers;
@@ -80,6 +90,7 @@ class AgentLoop {
   }) async {
     var toolCalls = 0;
     var providerIdx = 0;
+    var networkRetries = 0;
 
     while (true) {
       if (isCancelled?.call() ?? false) return;
@@ -92,7 +103,7 @@ class AgentLoop {
       try {
         final stream = providers[providerIdx].stream(
           systemPrompt: systemPrompt(),
-          messages: List.unmodifiable(history),
+          messages: compactor.compact(history),
           tools: tools,
         );
         await for (final chunk in stream) {
@@ -106,6 +117,14 @@ class AgentLoop {
             onEvent(AgentUsageEvent(chunk.usage, providers[providerIdx].id));
           }
         }
+      } on LlmNetworkException {
+        if (networkRetries < maxNetworkRetries) {
+          networkRetries++;
+          onEvent(const AgentStreamReset());
+          await Future<void>.delayed(retryDelay * networkRetries);
+          continue;
+        }
+        rethrow;
       } on QuotaException catch (e) {
         if (providerIdx + 1 < providers.length) {
           final from = providers[providerIdx].label;

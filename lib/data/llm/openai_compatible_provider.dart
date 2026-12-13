@@ -7,6 +7,7 @@ import '../../core/errors.dart';
 import '../../domain/chat.dart';
 import '../../domain/llm/llm_provider.dart';
 import 'http_errors.dart';
+import 'limits_registry.dart';
 import 'sse.dart';
 
 /// Any OpenAI-compatible chat-completions endpoint (xAI Grok, OpenRouter, ...).
@@ -21,6 +22,10 @@ class OpenAICompatibleProvider implements LlmProvider {
   }) : _dio = dio ?? Dio();
 
   final String baseUrl;
+
+  /// Mistral is stricter than OpenAI: no `stream_options`, 9-char alphanumeric
+  /// tool-call ids, and no `user` message directly after a `tool` message.
+  bool get _mistral => baseUrl.contains('mistral.ai');
   final String apiKey;
   final String model;
   final Dio _dio;
@@ -35,9 +40,13 @@ class OpenAICompatibleProvider implements LlmProvider {
     final msgs = <Map<String, dynamic>>[
       {'role': 'system', 'content': systemPrompt},
     ];
+    String tid(String raw) => _mistral ? mistralToolId(raw) : raw;
     for (final m in messages) {
       switch (m.role) {
         case ChatRole.user:
+          if (_mistral && msgs.last['role'] == 'tool') {
+            msgs.add({'role': 'assistant', 'content': 'Done.'});
+          }
           msgs.add({'role': 'user', 'content': m.text});
         case ChatRole.assistant:
           msgs.add({
@@ -46,7 +55,7 @@ class OpenAICompatibleProvider implements LlmProvider {
             if (m.toolCalls.isNotEmpty)
               'tool_calls': m.toolCalls
                   .map((c) => {
-                        'id': c.id,
+                        'id': tid(c.id),
                         'type': 'function',
                         'function': {'name': c.name, 'arguments': jsonEncode(c.args)},
                       })
@@ -55,7 +64,7 @@ class OpenAICompatibleProvider implements LlmProvider {
         case ChatRole.tool:
           msgs.add({
             'role': 'tool',
-            'tool_call_id': m.toolCallId,
+            'tool_call_id': tid(m.toolCallId ?? ''),
             'content': m.text,
           });
       }
@@ -64,7 +73,7 @@ class OpenAICompatibleProvider implements LlmProvider {
       'model': model,
       'messages': msgs,
       'stream': true,
-      'stream_options': {'include_usage': true},
+      if (!_mistral) 'stream_options': {'include_usage': true},
       'temperature': 0.2,
       if (tools.isNotEmpty)
         'tools': tools
@@ -101,9 +110,10 @@ class OpenAICompatibleProvider implements LlmProvider {
         ),
       );
     } on DioException catch (e) {
-      throw LlmException('$label network error: ${e.message}');
+      throw LlmNetworkException('$label network error: ${e.message}');
     }
     if (res.statusCode != 200) await throwLlmError(res, label);
+    LimitsRegistry.record(id, res.headers);
 
     final pending = <int, _PartialCall>{};
     LlmUsage? usage;
@@ -155,6 +165,23 @@ class _PartialCall {
   String? id;
   String name = '';
   final StringBuffer args = StringBuffer();
+}
+
+/// Deterministic 9-character alphanumeric id (Mistral's required format).
+String mistralToolId(String raw) {
+  if (RegExp(r'^[A-Za-z0-9]{9}$').hasMatch(raw)) return raw;
+  var h = 0x811c9dc5;
+  for (final c in raw.codeUnits) {
+    h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF;
+  }
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  var state = h;
+  final out = StringBuffer();
+  for (var i = 0; i < 9; i++) {
+    state = (state * 1103515245 + 12345) & 0x7fffffff;
+    out.write(alphabet[(state >> 8) % alphabet.length]);
+  }
+  return out.toString();
 }
 
 /// Leniently parses a JSON arguments string produced by a model.

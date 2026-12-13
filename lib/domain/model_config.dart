@@ -74,6 +74,13 @@ class ModelConfig {
         keyRef: 'openrouter',
         baseUrl: 'https://openrouter.ai/api/v1'),
     ModelConfig(
+        id: 'mistral',
+        label: 'Mistral',
+        kind: ProviderKind.openai,
+        model: 'mistral-large-latest',
+        keyRef: 'mistral',
+        baseUrl: 'https://api.mistral.ai/v1'),
+    ModelConfig(
         id: 'custom',
         label: 'Custom (OpenAI-compatible)',
         kind: ProviderKind.openai,

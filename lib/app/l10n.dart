@@ -43,6 +43,7 @@ class S {
   String get geminiKey => _t('مفتاح Gemini (AI Studio)', 'Gemini API key (AI Studio)');
   String get xaiKey => _t('مفتاح xAI Grok', 'xAI Grok API key');
   String get openrouterKey => _t('مفتاح OpenRouter', 'OpenRouter API key');
+  String get mistralKey => _t('مفتاح Mistral', 'Mistral API key');
   String get continueBtn => _t('كمّل', 'Continue');
   String get signingIn => _t('بتأكد من الـ Token...', 'Verifying token...');
 
@@ -179,6 +180,17 @@ class S {
   String get fallbackModel => _t('الموديل البديل (لو الحصة خلصت)', 'Fallback model (on quota errors)');
   String get models => _t('الموديلات والمفاتيح', 'Models & keys');
   String get apiKey => _t('مفتاح API', 'API key');
+  String get fetchModels => _t('هات الموديلات المتاحة للمفتاح', 'Fetch models for this key');
+  String get pickModel => _t('اختار موديل', 'Choose a model');
+  String get searchModels => _t('ابحث في الموديلات', 'Search models');
+  String get noKeyToFetch => _t('اكتب المفتاح الأول أو احفظه', 'Enter or save the key first');
+  String modelsFound(int n) => _t('لقيت $n موديل', 'Found $n models');
+  String contextLimit(String n) => _t('سياق $n', 'context $n');
+  String get toolsYes => _t('بيدعم الأدوات', 'tools supported');
+  String get toolsNo => _t('مش بيدعم الأدوات', 'no tool support');
+  String get quotaNote => _t(
+      'الحصة الفعلية مش بتتاح من API عند Gemini، بتظهر هنا لو المزود بيبعتها.',
+      'Some providers (e.g. Gemini) do not expose quota through the API; limits show when the provider sends them.');
   String get keySaved => _t('المفتاح محفوظ', 'Key saved');
   String get keyMissing => _t('مفيش مفتاح', 'No key');
   String get modelName => _t('اسم الموديل', 'Model name');
