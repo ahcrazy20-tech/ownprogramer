@@ -509,6 +509,31 @@ class GitHubService {
     );
   }
 
+  /// Comments of an issue or PR, oldest first: (author login, body).
+  Future<List<(String, String)>> listIssueComments(RepoRef repo, int number) async {
+    final j = await _request(
+      'GET',
+      '${_r(repo)}/issues/$number/comments',
+      query: {'per_page': 50},
+    ) as List;
+    return [
+      for (final c in j)
+        (
+          ((c as Map)['user'] as Map?)?['login'] as String? ?? '',
+          c['body'] as String? ?? '',
+        ),
+    ];
+  }
+
+  Future<String> createIssue(RepoRef repo, String title, String body) async {
+    final j = await _request(
+      'POST',
+      '${_r(repo)}/issues',
+      body: {'title': title, 'body': body},
+    ) as Map;
+    return j['html_url'] as String;
+  }
+
   Future<void> commentOnIssue(RepoRef repo, int number, String body) async {
     await _request(
       'POST',

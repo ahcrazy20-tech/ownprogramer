@@ -16,6 +16,8 @@ class AppSettings {
     required this.smartRouting,
     required this.autoMerge,
     required this.testFirst,
+    required this.claudeAutoReview,
+    required this.attachTrace,
     required this.compareModelId,
     required this.leaderMode,
     required this.leaderChain,
@@ -43,6 +45,12 @@ class AppSettings {
 
   /// Worker must add tests and see CI pass before opening a PR.
   final bool testFirst;
+
+  /// Ask Claude (via an @claude comment) to review PRs the guard flagged.
+  final bool claudeAutoReview;
+
+  /// Add the run trace to PR bodies.
+  final bool attachTrace;
 
   /// Second planner for hard tasks; the leader picks the better plan (null = off).
   final String? compareModelId;
@@ -75,6 +83,8 @@ class AppSettings {
     bool? smartRouting,
     bool? autoMerge,
     bool? testFirst,
+    bool? claudeAutoReview,
+    bool? attachTrace,
     Object? compareModelId = _keep,
     bool? leaderMode,
     List<String>? leaderChain,
@@ -96,6 +106,8 @@ class AppSettings {
     smartRouting: smartRouting ?? this.smartRouting,
     autoMerge: autoMerge ?? this.autoMerge,
     testFirst: testFirst ?? this.testFirst,
+    claudeAutoReview: claudeAutoReview ?? this.claudeAutoReview,
+    attachTrace: attachTrace ?? this.attachTrace,
     compareModelId: identical(compareModelId, _keep)
         ? this.compareModelId
         : compareModelId as String?,
@@ -152,6 +164,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
       smartRouting: _p.getBool('smart_routing') ?? false,
       autoMerge: _p.getBool('auto_merge') ?? false,
       testFirst: _p.getBool('test_first') ?? false,
+      claudeAutoReview: _p.getBool('claude_auto_review') ?? false,
+      attachTrace: _p.getBool('attach_trace') ?? true,
       compareModelId: _p.getString('compare_model'),
       leaderMode: _p.getBool('leader_mode') ?? false,
       leaderChain:
@@ -195,6 +209,16 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setNotifications(bool on) {
     _p.setBool('notifications', on);
     state = state.copyWith(notificationsEnabled: on);
+  }
+
+  void setClaudeAutoReview(bool on) {
+    _p.setBool('claude_auto_review', on);
+    state = state.copyWith(claudeAutoReview: on);
+  }
+
+  void setAttachTrace(bool on) {
+    _p.setBool('attach_trace', on);
+    state = state.copyWith(attachTrace: on);
   }
 
   void setTestFirst(bool on) {

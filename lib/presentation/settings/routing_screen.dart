@@ -77,6 +77,18 @@ class RoutingScreen extends ConsumerWidget {
               ),
             ),
           SwitchListTile(
+            title: Text(s.claudeAutoReview),
+            subtitle: Text(s.claudeAutoReviewHelp),
+            value: st.claudeAutoReview,
+            onChanged: n.setClaudeAutoReview,
+          ),
+          SwitchListTile(
+            title: Text(s.attachTrace),
+            subtitle: Text(s.attachTraceHelp),
+            value: st.attachTrace,
+            onChanged: n.setAttachTrace,
+          ),
+          SwitchListTile(
             title: Text(s.testFirst),
             subtitle: Text(s.testFirstHelp),
             value: st.testFirst,

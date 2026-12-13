@@ -6,6 +6,7 @@ import '../../data/github/github_service.dart';
 import '../agent/approval.dart';
 import '../chat.dart';
 import '../entities.dart';
+import '../supervisor/supervisor.dart';
 import 'tool_defs.dart';
 
 /// Mutable per-conversation state shared by tool calls.
@@ -46,6 +47,21 @@ class SessionState {
 
   /// The leader's plan for this turn (paths it mentions are in scope).
   String plan = '';
+
+  /// Log of what the agent did (for the Claude supervisor): tool calls,
+  /// approvals, guard warnings, model switches.
+  final List<String> trace = [];
+
+  /// A risky approval (guard warning) was shown this turn.
+  bool riskyThisTurn = false;
+
+  /// Put a collapsed trace section into the PR body when opening a PR.
+  bool attachTrace = true;
+
+  void log(String event) {
+    trace.add('[t$turn] $event');
+    if (trace.length > 400) trace.removeRange(0, trace.length - 400);
+  }
 
   /// Require CI to pass before open_pull_request.
   bool testFirst = false;
@@ -96,6 +112,34 @@ class ToolExecutor {
   static final _branchSlug = RegExp(r'[^a-z0-9\-]+');
 
   Future<ToolResult> execute(ToolCall call, ApprovalHandler approve) async {
+    final r = await _run(call, approve);
+    state.log(
+      '${call.name}(${_argSummary(call.args)}) -> '
+      '${r.isError ? 'ERROR: ${_oneLine(r.content, 160)}' : 'ok'}',
+    );
+    return r;
+  }
+
+  static String _oneLine(String s, int max) {
+    final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return t.length > max ? '${t.substring(0, max)}…' : t;
+  }
+
+  static String _argSummary(Map<String, dynamic> a) {
+    final files = a['files'];
+    if (files is List) {
+      return files
+          .map((f) => f is Map ? '${f['path']}' : '?')
+          .take(8)
+          .join(', ');
+    }
+    for (final k in ['path', 'query', 'name', 'title', 'workflow', 'run_id']) {
+      if (a[k] != null) return _oneLine('${a[k]}', 80);
+    }
+    return '';
+  }
+
+  Future<ToolResult> _run(ToolCall call, ApprovalHandler approve) async {
     if (call.args.containsKey('_parse_error')) {
       return const ToolResult(
         'Tool arguments were not valid JSON. Retry with a valid JSON object.',
@@ -357,7 +401,9 @@ class ToolExecutor {
       changes: changes,
       outOfScope: outOfScope,
     );
-    if (!await approve(request)) {
+    final approved = await approve(request);
+    _logApproval(request, approved);
+    if (!approved) {
       return const ToolResult(
         'The user rejected this change. Do not retry the same change; ask what to adjust.',
         isError: true,
@@ -402,7 +448,9 @@ class ToolExecutor {
       commitMessage: message,
       changes: [FileChange(path: path, oldText: old.text, newText: null)],
     );
-    if (!await approve(request)) {
+    final approved = await approve(request);
+    _logApproval(request, approved);
+    if (!approved) {
       return const ToolResult('The user rejected the deletion.', isError: true);
     }
     state.readThisTurn.clear();
@@ -411,6 +459,16 @@ class ToolExecutor {
     ], message);
     state.commitsThisTurn++;
     return ToolResult('Deleted $path on $branch (${sha.substring(0, 7)}).');
+  }
+
+  void _logApproval(ApprovalRequest r, bool approved) {
+    if (r.isRisky) state.riskyThisTurn = true;
+    state.log(
+      'approval ${approved ? 'GRANTED' : 'REJECTED'}: ${r.changes.length} file(s) '
+      '+${r.totalAdded}/-${r.totalRemoved}'
+      '${r.riskReasons.isEmpty ? '' : ', guard warnings: ${r.riskReasons.join(', ')}'}'
+      '${r.outOfScope.isEmpty ? '' : ', unread files: ${r.outOfScope.join(', ')}'}',
+    );
   }
 
   bool _inScope(String path) {
@@ -474,10 +532,14 @@ class ToolExecutor {
         );
       }
     }
+    final fullBody = state.attachTrace && state.trace.isNotEmpty
+        ? '$body\n\n<details><summary>RepoPilot run trace</summary>\n\n```\n'
+            '${Supervisor.renderTrace(state.trace, maxChars: 5000)}\n```\n\n</details>'
+        : body;
     final pr = await github.openPullRequest(
       repo,
       title: title,
-      body: body,
+      body: fullBody,
       head: branch,
     );
     state.openPrNumber = pr.number;
