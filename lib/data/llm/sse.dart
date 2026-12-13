@@ -10,7 +10,10 @@ import '../../core/errors.dart';
 /// Connection failures mid-stream surface as [LlmNetworkException] so the
 /// agent can retry instead of failing the whole task.
 Stream<String> sseData(Stream<List<int>> bytes) async* {
-  final lines = bytes.cast<List<int>>().transform(utf8.decoder).transform(const LineSplitter());
+  final lines = bytes
+      .cast<List<int>>()
+      .transform(utf8.decoder)
+      .transform(const LineSplitter());
   final data = StringBuffer();
   try {
     await for (final line in lines) {

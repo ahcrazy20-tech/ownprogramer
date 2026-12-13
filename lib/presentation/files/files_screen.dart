@@ -8,9 +8,9 @@ import '../common/code_view.dart';
 
 final _dirProvider = FutureProvider.autoDispose
     .family<List<TreeEntry>, (RepoRef, String)>((ref, arg) async {
-  final gh = requireGitHub(ref);
-  return gh.listDirectory(arg.$1, arg.$2);
-});
+      final gh = requireGitHub(ref);
+      return gh.listDirectory(arg.$1, arg.$2);
+    });
 
 class FilesScreen extends ConsumerStatefulWidget {
   const FilesScreen({super.key, required this.repo});
@@ -38,38 +38,62 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(_path.isEmpty ? '${widget.repo.name} / ${s.root}' : _path,
-              style: const TextStyle(fontSize: 16)),
+          title: Text(
+            _path.isEmpty ? '${widget.repo.name} / ${s.root}' : _path,
+            style: const TextStyle(fontSize: 16),
+          ),
           leading: _path.isEmpty
               ? null
-              : IconButton(icon: const Icon(Icons.arrow_upward), onPressed: _up),
+              : IconButton(
+                  icon: const Icon(Icons.arrow_upward),
+                  onPressed: _up,
+                ),
           actions: [
             IconButton(
-                icon: const Icon(Icons.refresh),
-                onPressed: () => ref.invalidate(_dirProvider((widget.repo.ref, _path)))),
+              icon: const Icon(Icons.refresh),
+              onPressed: () =>
+                  ref.invalidate(_dirProvider((widget.repo.ref, _path))),
+            ),
           ],
         ),
         body: dir.when(
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(s.error('$e')))),
+          error: (e, _) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(s.error('$e')),
+            ),
+          ),
           data: (entries) => entries.isEmpty
               ? Center(child: Text(s.emptyDir))
-              : ListView(children: [
-                  for (final e in entries)
-                    ListTile(
-                      dense: true,
-                      leading: Icon(e.isDir ? Icons.folder : Icons.insert_drive_file_outlined),
-                      title: Text(e.name),
-                      onTap: () {
-                        if (e.isDir) {
-                          setState(() => _path = e.path);
-                        } else {
-                          Navigator.of(context).push(MaterialPageRoute<void>(
-                              builder: (_) => FileViewerScreen(repo: widget.repo.ref, path: e.path)));
-                        }
-                      },
-                    ),
-                ]),
+              : ListView(
+                  children: [
+                    for (final e in entries)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(
+                          e.isDir
+                              ? Icons.folder
+                              : Icons.insert_drive_file_outlined,
+                        ),
+                        title: Text(e.name),
+                        onTap: () {
+                          if (e.isDir) {
+                            setState(() => _path = e.path);
+                          } else {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => FileViewerScreen(
+                                  repo: widget.repo.ref,
+                                  path: e.path,
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                  ],
+                ),
         ),
       ),
     );
@@ -78,8 +102,8 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
 
 final _fileProvider = FutureProvider.autoDispose
     .family<FileContent, (RepoRef, String)>((ref, arg) async {
-  return requireGitHub(ref).readFile(arg.$1, arg.$2, maxChars: 200000);
-});
+      return requireGitHub(ref).readFile(arg.$1, arg.$2, maxChars: 200000);
+    });
 
 class FileViewerScreen extends ConsumerWidget {
   const FileViewerScreen({super.key, required this.repo, required this.path});
@@ -94,7 +118,12 @@ class FileViewerScreen extends ConsumerWidget {
       appBar: AppBar(title: Text(path.split('/').last)),
       body: f.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(s.error('$e')))),
+        error: (e, _) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(s.error('$e')),
+          ),
+        ),
         data: (c) => ListView(
           padding: const EdgeInsets.all(8),
           children: [CodeView(code: c.text, language: languageFor(path))],

@@ -16,15 +16,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('secret scanner finds tokens and ignores normal code', () {
-    expect(SecretScanner.scan('a', "final t = 'github_pat_${'A' * 30}';"), isNotEmpty);
-    expect(SecretScanner.scan('a', '-----BEGIN RSA PRIVATE KEY-----'), isNotEmpty);
-    expect(SecretScanner.scan('a', 'const api_key = "abcdefghijklmnopqrstuvwxyz123456";'), isNotEmpty);
-    expect(SecretScanner.scan('a', 'final x = apiKeyFromEnv();\nprint("hello");'), isEmpty);
+    expect(
+      SecretScanner.scan('a', "final t = 'github_pat_${'A' * 30}';"),
+      isNotEmpty,
+    );
+    expect(
+      SecretScanner.scan('a', '-----BEGIN RSA PRIVATE KEY-----'),
+      isNotEmpty,
+    );
+    expect(
+      SecretScanner.scan(
+        'a',
+        'const api_key = "abcdefghijklmnopqrstuvwxyz123456";',
+      ),
+      isNotEmpty,
+    );
+    expect(
+      SecretScanner.scan('a', 'final x = apiKeyFromEnv();\nprint("hello");'),
+      isEmpty,
+    );
   });
 
   test('redact masks credentials', () {
     expect(redact('token ghp_${'a' * 30} end'), 'token *** end');
-    expect(redact('Authorization: Bearer abcdefghijklmnopqrstuv'), contains('***'));
+    expect(
+      redact('Authorization: Bearer abcdefghijklmnopqrstuv'),
+      contains('***'),
+    );
   });
 
   test('line diff counts added and removed lines', () {
@@ -36,14 +54,40 @@ void main() {
   });
 
   test('approval risk rules', () {
-    FileChange c(String p, {String? o, String? n = 'x'}) => FileChange(path: p, oldText: o, newText: n);
-    expect(ApprovalRequest(branch: 'b', commitMessage: 'm', changes: [c('a', o: 'y')]).isRisky, isFalse);
-    expect(ApprovalRequest(branch: 'b', commitMessage: 'm', changes: [c('a', o: 'y', n: null)]).riskReasons,
-        contains('deletesFiles'));
-    expect(ApprovalRequest(branch: 'b', commitMessage: 'm', changes: [c('.github/workflows/x.yml')]).riskReasons,
-        contains('touchesWorkflows'));
-    expect(ApprovalRequest(branch: 'b', commitMessage: 'm', changes: [for (var i = 0; i < 11; i++) c('f$i')]).riskReasons,
-        contains('manyFiles'));
+    FileChange c(String p, {String? o, String? n = 'x'}) =>
+        FileChange(path: p, oldText: o, newText: n);
+    expect(
+      ApprovalRequest(
+        branch: 'b',
+        commitMessage: 'm',
+        changes: [c('a', o: 'y')],
+      ).isRisky,
+      isFalse,
+    );
+    expect(
+      ApprovalRequest(
+        branch: 'b',
+        commitMessage: 'm',
+        changes: [c('a', o: 'y', n: null)],
+      ).riskReasons,
+      contains('deletesFiles'),
+    );
+    expect(
+      ApprovalRequest(
+        branch: 'b',
+        commitMessage: 'm',
+        changes: [c('.github/workflows/x.yml')],
+      ).riskReasons,
+      contains('touchesWorkflows'),
+    );
+    expect(
+      ApprovalRequest(
+        branch: 'b',
+        commitMessage: 'm',
+        changes: [for (var i = 0; i < 11; i++) c('f$i')],
+      ).riskReasons,
+      contains('manyFiles'),
+    );
   });
 
   test('release tag to build number', () {
@@ -79,19 +123,28 @@ void main() {
     expect(back[2].toolCallId, 'i');
   });
 
-  testWidgets('app starts in Arabic RTL on the onboarding screen', (tester) async {
+  testWidgets('app starts in Arabic RTL on the onboarding screen', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     // No secure-storage plugin in tests: answer the channel with "no token".
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
-        const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'), (call) async => null);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [prefsProvider.overrideWithValue(prefs)],
-      child: const RepoPilotApp(),
-    ));
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+          (call) async => null,
+        );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [prefsProvider.overrideWithValue(prefs)],
+        child: const RepoPilotApp(),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('أهلاً بيك في RepoPilot'), findsOneWidget);
-    final dir = Directionality.of(tester.element(find.text('أهلاً بيك في RepoPilot')));
+    final dir = Directionality.of(
+      tester.element(find.text('أهلاً بيك في RepoPilot')),
+    );
     expect(dir, TextDirection.rtl);
   });
 }

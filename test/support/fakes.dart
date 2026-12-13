@@ -15,8 +15,11 @@ class FakeAdapter implements HttpClientAdapter {
   final List<RequestOptions> requests = [];
 
   @override
-  Future<ResponseBody> fetch(RequestOptions options,
-      Stream<List<int>>? requestStream, Future<void>? cancelFuture) async {
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
     requests.add(options);
     return handler(options);
   }
@@ -27,20 +30,31 @@ class FakeAdapter implements HttpClientAdapter {
   Iterable<String> get calls => requests.map((r) => '${r.method} ${r.path}');
 }
 
-ResponseBody jsonBody(Object body,
-        {int status = 200, Map<String, List<String>>? headers}) =>
-    ResponseBody.fromString(jsonEncode(body), status, headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-      ...?headers,
-    });
+ResponseBody jsonBody(
+  Object body, {
+  int status = 200,
+  Map<String, List<String>>? headers,
+}) => ResponseBody.fromString(
+  jsonEncode(body),
+  status,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+    ...?headers,
+  },
+);
 
 ResponseBody sseBody(List<Object> events, {int status = 200}) {
   final b = StringBuffer();
   for (final e in events) {
     b.write('data: ${e is String ? e : jsonEncode(e)}\n\n');
   }
-  return ResponseBody.fromString(b.toString(), status,
-      headers: {Headers.contentTypeHeader: ['text/event-stream']});
+  return ResponseBody.fromString(
+    b.toString(),
+    status,
+    headers: {
+      Headers.contentTypeHeader: ['text/event-stream'],
+    },
+  );
 }
 
 Dio dioWith(FakeAdapter a) =>

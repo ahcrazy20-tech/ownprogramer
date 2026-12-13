@@ -3,7 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// All credentials live here and nowhere else. Never logged, never hardcoded.
 class SecureStore {
   SecureStore([FlutterSecureStorage? storage])
-      : _s = storage ?? const FlutterSecureStorage();
+    : _s = storage ?? const FlutterSecureStorage();
   final FlutterSecureStorage _s;
 
   static const _github = 'github_token';

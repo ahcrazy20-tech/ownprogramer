@@ -44,8 +44,14 @@ class AgentUsageEvent extends AgentEvent {
 }
 
 class AgentProviderSwitched extends AgentEvent {
-  const AgentProviderSwitched(this.from, this.to, this.reason,
-      {this.fromId = '', this.toId = '', this.error});
+  const AgentProviderSwitched(
+    this.from,
+    this.to,
+    this.reason, {
+    this.fromId = '',
+    this.toId = '',
+    this.error,
+  });
   final String from;
   final String to;
   final String reason;
@@ -73,8 +79,8 @@ class AgentLoop {
     this.maxNetworkRetries = 2,
     this.retryDelay = const Duration(seconds: 2),
     HistoryCompactor? compactor,
-  })  : assert(providers.isNotEmpty),
-        compactor = compactor ?? HistoryCompactor();
+  }) : assert(providers.isNotEmpty),
+       compactor = compactor ?? HistoryCompactor();
 
   /// Connection drops are retried this many times before giving up.
   final int maxNetworkRetries;
@@ -143,10 +149,16 @@ class AgentLoop {
         if (providerIdx + 1 < providers.length) {
           final from = providers[providerIdx].label;
           providerIdx++;
-          onEvent(AgentProviderSwitched(from, providers[providerIdx].label, e.message,
+          onEvent(
+            AgentProviderSwitched(
+              from,
+              providers[providerIdx].label,
+              e.message,
               fromId: providers[providerIdx - 1].id,
               toId: providers[providerIdx].id,
-              error: e));
+              error: e,
+            ),
+          );
           onEvent(const AgentStreamReset());
           continue;
         }
@@ -156,7 +168,10 @@ class AgentLoop {
       lastProviderId = providers[providerIdx].id;
       if (text.isNotEmpty || calls.isNotEmpty) {
         final msg = ChatMessage(
-            role: ChatRole.assistant, text: text.toString(), toolCalls: calls);
+          role: ChatRole.assistant,
+          text: text.toString(),
+          toolCalls: calls,
+        );
         history.add(msg);
         onEvent(AgentMessageAdded(msg));
       }
@@ -167,8 +182,9 @@ class AgentLoop {
         ToolResult result;
         if (toolCalls >= maxToolCalls) {
           result = const ToolResult(
-              'Tool call limit reached for this message. Stop and ask the user whether to continue.',
-              isError: true);
+            'Tool call limit reached for this message. Stop and ask the user whether to continue.',
+            isError: true,
+          );
         } else {
           toolCalls++;
           onEvent(AgentToolStarted(call));
@@ -178,7 +194,11 @@ class AgentLoop {
             result = ToolResult(e.message, isError: true);
           }
         }
-        final tm = ChatMessage.toolResult(call, result.content, isError: result.isError);
+        final tm = ChatMessage.toolResult(
+          call,
+          result.content,
+          isError: result.isError,
+        );
         history.add(tm);
         onEvent(AgentMessageAdded(tm));
       }

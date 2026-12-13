@@ -21,6 +21,16 @@ class SessionState {
   /// Commits made by the worker in the current turn (drives leader review).
   int commitsThisTurn = 0;
 
+  /// Paths the agent has looked at or written (diff-guard scope).
+  final Set<String> seenPaths = {};
+
+  /// The leader's plan for this turn (paths it mentions are in scope).
+  String plan = '';
+
+  /// Require CI to pass before open_pull_request.
+  bool testFirst = false;
+  bool ciHintGiven = false;
+
   /// Keys of files already read in this turn, cleared on every commit.
   final Set<String> readThisTurn = {};
 }
@@ -64,8 +74,9 @@ class ToolExecutor {
   Future<ToolResult> execute(ToolCall call, ApprovalHandler approve) async {
     if (call.args.containsKey('_parse_error')) {
       return const ToolResult(
-          'Tool arguments were not valid JSON. Retry with a valid JSON object.',
-          isError: true);
+        'Tool arguments were not valid JSON. Retry with a valid JSON object.',
+        isError: true,
+      );
     }
     try {
       switch (call.name) {
@@ -93,6 +104,8 @@ class ToolExecutor {
           return await _runLogs(call.args);
         case ToolNames.remember:
           return await _remember(call.args);
+        case ToolNames.checkBranchCi:
+          return await _checkCi(call.args);
         default:
           return ToolResult('Unknown tool "${call.name}".', isError: true);
       }
@@ -126,31 +139,43 @@ class ToolExecutor {
   Future<ToolResult> _listFiles(Map<String, dynamic> a) async {
     final path = (a['path'] as String?) ?? '';
     final entries = await github.listDirectory(repo, path, ref: _ref);
-    final shown = entries.take(maxListEntries).map((e) => e.isDir ? '${e.path}/' : e.path);
+    final shown = entries
+        .take(maxListEntries)
+        .map((e) => e.isDir ? '${e.path}/' : e.path);
     final extra = entries.length > maxListEntries
         ? '\n... ${entries.length - maxListEntries} more entries'
         : '';
-    return ToolResult(entries.isEmpty ? '(empty directory)' : shown.join('\n') + extra);
+    return ToolResult(
+      entries.isEmpty ? '(empty directory)' : shown.join('\n') + extra,
+    );
   }
 
   Future<ToolResult> _readFile(Map<String, dynamic> a) async {
     final path = _reqStr(a, 'path');
     final start = _optInt(a, 'start_line');
     final end = _optInt(a, 'end_line');
+    state.seenPaths.add(path);
     final key = '${state.turn}|$_ref|$path|${start ?? ''}-${end ?? ''}';
     if (!state.readThisTurn.add(key)) {
       return ToolResult(
-          'You already read "$path"${start != null || end != null ? ' (same range)' : ''} '
-          'earlier in this turn and it has not changed. Use the earlier result '
-          'instead of reading it again.');
+        'You already read "$path"${start != null || end != null ? ' (same range)' : ''} '
+        'earlier in this turn and it has not changed. Use the earlier result '
+        'instead of reading it again.',
+      );
     }
     final ranged = start != null || end != null;
-    final f = await github.readFile(repo, path,
-        ref: _ref, maxChars: ranged ? 2000000 : maxFileChars);
+    final f = await github.readFile(
+      repo,
+      path,
+      ref: _ref,
+      maxChars: ranged ? 2000000 : maxFileChars,
+    );
     if (!ranged) {
-      return ToolResult(f.truncated
-          ? '${f.text}\n\n[truncated at $maxFileChars characters; use start_line/end_line to read other parts]'
-          : f.text);
+      return ToolResult(
+        f.truncated
+            ? '${f.text}\n\n[truncated at $maxFileChars characters; use start_line/end_line to read other parts]'
+            : f.text,
+      );
     }
     final lines = f.text.split('\n');
     final from = ((start ?? 1) - 1).clamp(0, lines.length);
@@ -180,22 +205,29 @@ class ToolExecutor {
       // Fall through to the local scan below.
     }
     if (results.isNotEmpty) {
-      return ToolResult(results
-          .map((r) => '${r['path']}\n${(r['snippet'] ?? '').trim()}')
-          .join('\n\n'));
+      for (final r in results) {
+        if (r['path'] != null) state.seenPaths.add(r['path']!);
+      }
+      return ToolResult(
+        results
+            .map((r) => '${r['path']}\n${(r['snippet'] ?? '').trim()}')
+            .join('\n\n'),
+      );
     }
     // Code search only indexes the default branch and may lag: scan a few files.
     final tree = await github.getTree(repo, ref: _ref);
     final candidates = tree
-        .where((e) =>
-            !e.isDir && (e.size ?? 0) < 100000 && _looksTextual(e.path))
+        .where(
+          (e) => !e.isDir && (e.size ?? 0) < 100000 && _looksTextual(e.path),
+        )
         .take(60)
         .toList();
     final hits = <String>[];
     final needle = q.toLowerCase();
     for (final c in candidates) {
       if (hits.length >= 15) break;
-      final f = await github.readFileOrNull(repo, c.path, ref: _ref, maxChars: 100000)
+      final f = await github
+          .readFileOrNull(repo, c.path, ref: _ref, maxChars: 100000)
           .catchError((_) => null);
       if (f == null) continue;
       final lines = f.text.split('\n');
@@ -210,9 +242,9 @@ class ToolExecutor {
   }
 
   static bool _looksTextual(String p) => !RegExp(
-          r'\.(png|jpe?g|gif|webp|ico|pdf|zip|jar|apk|aab|keystore|jks|ttf|otf|woff2?|mp[34]|lock)$',
-          caseSensitive: false)
-      .hasMatch(p);
+    r'\.(png|jpe?g|gif|webp|ico|pdf|zip|jar|apk|aab|keystore|jks|ttf|otf|woff2?|mp[34]|lock)$',
+    caseSensitive: false,
+  ).hasMatch(p);
 
   // ------------------------------------------------------------------- write
 
@@ -233,8 +265,10 @@ class ToolExecutor {
     }
     await github.createBranch(repo, name);
     state.workingBranch = name;
-    return ToolResult('Created branch "$name" from ${repo.defaultBranch}. '
-        'All writes now go to this branch.');
+    return ToolResult(
+      'Created branch "$name" from ${repo.defaultBranch}. '
+      'All writes now go to this branch.',
+    );
   }
 
   String _checkedBranch() {
@@ -247,7 +281,9 @@ class ToolExecutor {
   }
 
   Future<ToolResult> _writeFiles(
-      Map<String, dynamic> a, ApprovalHandler approve) async {
+    Map<String, dynamic> a,
+    ApprovalHandler approve,
+  ) async {
     final branch = _checkedBranch();
     final raw = a['files'];
     if (raw is! List || raw.isEmpty) {
@@ -259,59 +295,123 @@ class ToolExecutor {
     final changes = <FileChange>[];
     final findings = <SecretFinding>[];
     for (final item in raw) {
-      if (item is! Map || item['path'] is! String || item['content'] is! String) {
+      if (item is! Map ||
+          item['path'] is! String ||
+          item['content'] is! String) {
         throw _BadArgs('Each file needs string "path" and "content".');
       }
       final path = _normalize(item['path'] as String);
       final content = item['content'] as String;
       findings.addAll(SecretScanner.scan(path, content));
-      final old = await github.readFileOrNull(repo, path,
-          ref: branch, maxChars: 2000000);
+      final old = await github.readFileOrNull(
+        repo,
+        path,
+        ref: branch,
+        maxChars: 2000000,
+      );
       changes.add(FileChange(path: path, oldText: old?.text, newText: content));
     }
     if (findings.isNotEmpty) {
       return ToolResult(
-          'Blocked: possible secrets detected (${findings.join(', ')}). '
-          'Remove the credentials (use env vars or GitHub secrets) and try again.',
-          isError: true);
+        'Blocked: possible secrets detected (${findings.join(', ')}). '
+        'Remove the credentials (use env vars or GitHub secrets) and try again.',
+        isError: true,
+      );
     }
     final unchanged = changes.where((c) => c.oldText == c.newText).length;
     if (unchanged == changes.length) {
       return const ToolResult('No changes: files already have this content.');
     }
+    final outOfScope = [
+      for (final c in changes)
+        if (c.oldText != null && c.oldText != c.newText && !_inScope(c.path))
+          c.path,
+    ];
     final request = ApprovalRequest(
-        branch: branch, commitMessage: message, changes: changes);
+      branch: branch,
+      commitMessage: message,
+      changes: changes,
+      outOfScope: outOfScope,
+    );
     if (!await approve(request)) {
-      return const ToolResult('The user rejected this change. Do not retry the same change; ask what to adjust.',
-          isError: true);
+      return const ToolResult(
+        'The user rejected this change. Do not retry the same change; ask what to adjust.',
+        isError: true,
+      );
     }
     state.readThisTurn.clear();
+    state.seenPaths.addAll(changes.map((c) => c.path));
     final sha = await github.commitFiles(
-        repo, branch, changes.map((c) => FileWrite(c.path, c.newText)).toList(), message);
+      repo,
+      branch,
+      changes.map((c) => FileWrite(c.path, c.newText)).toList(),
+      message,
+    );
     state.commitsThisTurn++;
-    return ToolResult('Committed ${changes.length} file(s) to $branch (${sha.substring(0, 7)}).');
+    return ToolResult(
+      'Committed ${changes.length} file(s) to $branch (${sha.substring(0, 7)}).',
+    );
   }
 
   Future<ToolResult> _deleteFile(
-      Map<String, dynamic> a, ApprovalHandler approve) async {
+    Map<String, dynamic> a,
+    ApprovalHandler approve,
+  ) async {
     final branch = _checkedBranch();
     final path = _normalize(_reqStr(a, 'path'));
-    final old = await github.readFileOrNull(repo, path, ref: branch, maxChars: 2000000);
-    if (old == null) return ToolResult('File "$path" does not exist.', isError: true);
+    final old = await github.readFileOrNull(
+      repo,
+      path,
+      ref: branch,
+      maxChars: 2000000,
+    );
+    if (old == null) {
+      return ToolResult('File "$path" does not exist.', isError: true);
+    }
     final message = (a['commit_message'] as String?)?.trim().isNotEmpty == true
         ? (a['commit_message'] as String).trim()
         : 'Delete $path';
     final request = ApprovalRequest(
-        branch: branch,
-        commitMessage: message,
-        changes: [FileChange(path: path, oldText: old.text, newText: null)]);
+      branch: branch,
+      commitMessage: message,
+      changes: [FileChange(path: path, oldText: old.text, newText: null)],
+    );
     if (!await approve(request)) {
       return const ToolResult('The user rejected the deletion.', isError: true);
     }
     state.readThisTurn.clear();
-    final sha = await github.commitFiles(repo, branch, [FileWrite(path, null)], message);
+    final sha = await github.commitFiles(repo, branch, [
+      FileWrite(path, null),
+    ], message);
     state.commitsThisTurn++;
     return ToolResult('Deleted $path on $branch (${sha.substring(0, 7)}).');
+  }
+
+  bool _inScope(String path) {
+    if (state.seenPaths.contains(path)) return true;
+    final plan = state.plan;
+    if (plan.isEmpty) return false;
+    return plan.contains(path) || plan.contains(path.split('/').last);
+  }
+
+  Future<ToolResult> _checkCi(Map<String, dynamic> a) async {
+    final branch = _checkedBranch();
+    final wait = ((a['wait_seconds'] as num?)?.toInt() ?? 0).clamp(0, 60);
+    final deadline = DateTime.now().add(Duration(seconds: wait));
+    var ci = await github.ciState(repo, await github.branchSha(repo, branch));
+    while (ci == CiState.pending && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(pollInterval);
+      ci = await github.ciState(repo, await github.branchSha(repo, branch));
+    }
+    return ToolResult(switch (ci) {
+      CiState.success => 'CI passed on $branch.',
+      CiState.failure =>
+        'CI FAILED on $branch. Use list_workflows/get_run_status/get_run_logs to find the failing step, fix it, then check again.',
+      CiState.pending =>
+        'CI is still running on $branch. Call check_branch_ci again with wait_seconds.',
+      CiState.none =>
+        'No CI checks exist for $branch yet (the workflows may only run on pull requests).',
+    });
   }
 
   Future<ToolResult> _openPr(Map<String, dynamic> a) async {
@@ -319,10 +419,40 @@ class ToolExecutor {
     final title = _reqStr(a, 'title');
     final body = (a['body'] as String?) ?? '';
     if (await github.aheadBy(repo, branch) == 0) {
-      return const ToolResult('The branch has no commits yet; commit changes first.',
-          isError: true);
+      return const ToolResult(
+        'The branch has no commits yet; commit changes first.',
+        isError: true,
+      );
     }
-    final pr = await github.openPullRequest(repo, title: title, body: body, head: branch);
+    if (state.testFirst) {
+      final ci = await github.ciState(
+        repo,
+        await github.branchSha(repo, branch),
+      );
+      if (ci == CiState.failure || ci == CiState.pending) {
+        return ToolResult(
+          ci == CiState.failure
+              ? 'Test-first mode: CI is failing on $branch. Fix it before opening the PR.'
+              : 'Test-first mode: CI is still running on $branch. Call check_branch_ci with wait_seconds first.',
+          isError: true,
+        );
+      }
+      if (ci == CiState.none && !state.ciHintGiven) {
+        state.ciHintGiven = true;
+        return const ToolResult(
+          'Test-first mode: no CI checks exist for this branch. If the repo has a workflow with '
+          'workflow_dispatch, run it with run_workflow on this branch and wait for it with '
+          'get_run_status; otherwise call open_pull_request again to proceed.',
+          isError: true,
+        );
+      }
+    }
+    final pr = await github.openPullRequest(
+      repo,
+      title: title,
+      body: body,
+      head: branch,
+    );
     state.openPrNumber = pr.number;
     return ToolResult('Opened PR #${pr.number}: ${pr.url}');
   }
@@ -340,7 +470,9 @@ class ToolExecutor {
   Future<ToolResult> _listWorkflows() async {
     final wfs = await github.listWorkflows(repo);
     if (wfs.isEmpty) return const ToolResult('No workflows found.');
-    return ToolResult(wfs.map((w) => '${w.fileName} - ${w.name} (${w.state})').join('\n'));
+    return ToolResult(
+      wfs.map((w) => '${w.fileName} - ${w.name} (${w.state})').join('\n'),
+    );
   }
 
   Future<ToolResult> _runWorkflow(Map<String, dynamic> a) async {
@@ -355,17 +487,26 @@ class ToolExecutor {
     await github.dispatchWorkflow(repo, wf, ref, inputs);
     for (var i = 0; i < 6; i++) {
       await Future<void>.delayed(pollInterval);
-      final runs = await github.listRuns(repo,
-          branch: ref, event: 'workflow_dispatch', perPage: 5);
+      final runs = await github.listRuns(
+        repo,
+        branch: ref,
+        event: 'workflow_dispatch',
+        perPage: 5,
+      );
       final fresh = runs.where(
-          (r) => r.createdAt != null && r.createdAt!.isAfter(started));
+        (r) => r.createdAt != null && r.createdAt!.isAfter(started),
+      );
       if (fresh.isNotEmpty) {
         final r = fresh.first;
-        return ToolResult('Triggered "$wf" on $ref. run_id=${r.id} status=${r.status}');
+        return ToolResult(
+          'Triggered "$wf" on $ref. run_id=${r.id} status=${r.status}',
+        );
       }
     }
-    return ToolResult('Triggered "$wf" on $ref, but the run id is not visible yet. '
-        'Use list runs later.');
+    return ToolResult(
+      'Triggered "$wf" on $ref, but the run id is not visible yet. '
+      'Use list runs later.',
+    );
   }
 
   Future<ToolResult> _runStatus(Map<String, dynamic> a) async {
@@ -381,15 +522,19 @@ class ToolExecutor {
     if (run.isFailure) {
       state.failedRunObservations++;
       if (state.failedRunObservations > maxAutoFixAttempts) {
-        note = '\nAUTO-FIX LIMIT REACHED ($maxAutoFixAttempts attempts). '
+        note =
+            '\nAUTO-FIX LIMIT REACHED ($maxAutoFixAttempts attempts). '
             'Stop retrying and report what is failing to the user.';
       } else {
-        note = '\nAuto-fix attempt ${state.failedRunObservations}/$maxAutoFixAttempts: '
+        note =
+            '\nAuto-fix attempt ${state.failedRunObservations}/$maxAutoFixAttempts: '
             'read the logs with get_run_logs, fix, commit, and re-run.';
       }
     }
-    return ToolResult('run ${run.id} "${run.name}": status=${run.status} '
-        'conclusion=${run.conclusion ?? '-'} branch=${run.branch}$note');
+    return ToolResult(
+      'run ${run.id} "${run.name}": status=${run.status} '
+      'conclusion=${run.conclusion ?? '-'} branch=${run.branch}$note',
+    );
   }
 
   Future<ToolResult> _runLogs(Map<String, dynamic> a) async {

@@ -19,6 +19,7 @@ import '../../domain/routing/router.dart';
 import '../../domain/agent/approval.dart';
 import '../../domain/agent/context_builder.dart';
 import '../../domain/chat.dart';
+import '../../domain/repomap/repo_map.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
 import '../../domain/tools/tool_executor.dart';
@@ -51,6 +52,7 @@ class ChatState {
     this.notice,
     this.branch,
     this.prNumber,
+    this.queue = const [],
   });
   final List<ChatMessage> messages;
   final String streaming;
@@ -69,6 +71,9 @@ class ChatState {
   /// The PR opened in this chat (shown in the merge bar).
   final int? prNumber;
 
+  /// Tasks waiting to run after the current one.
+  final List<String> queue;
+
   ChatState copyWith({
     List<ChatMessage>? messages,
     String? streaming,
@@ -82,22 +87,26 @@ class ChatState {
     Object? notice = _keep,
     String? branch,
     int? prNumber,
-  }) =>
-      ChatState(
-        messages: messages ?? this.messages,
-        streaming: streaming ?? this.streaming,
-        running: running ?? this.running,
-        currentTool:
-            identical(currentTool, _keep) ? this.currentTool : currentTool as ToolCall?,
-        pending: identical(pending, _keep) ? this.pending : pending as PendingApproval?,
-        error: identical(error, _keep) ? this.error : error as ChatError?,
-        modelId: modelId ?? this.modelId,
-        chatTokens: chatTokens ?? this.chatTokens,
-        limitReached: limitReached ?? this.limitReached,
-        notice: identical(notice, _keep) ? this.notice : notice as String?,
-        branch: branch ?? this.branch,
-        prNumber: prNumber ?? this.prNumber,
-      );
+    List<String>? queue,
+  }) => ChatState(
+    messages: messages ?? this.messages,
+    streaming: streaming ?? this.streaming,
+    running: running ?? this.running,
+    currentTool: identical(currentTool, _keep)
+        ? this.currentTool
+        : currentTool as ToolCall?,
+    pending: identical(pending, _keep)
+        ? this.pending
+        : pending as PendingApproval?,
+    error: identical(error, _keep) ? this.error : error as ChatError?,
+    modelId: modelId ?? this.modelId,
+    chatTokens: chatTokens ?? this.chatTokens,
+    limitReached: limitReached ?? this.limitReached,
+    notice: identical(notice, _keep) ? this.notice : notice as String?,
+    branch: branch ?? this.branch,
+    prNumber: prNumber ?? this.prNumber,
+    queue: queue ?? this.queue,
+  );
 }
 
 const Object _keep = Object();
@@ -105,11 +114,11 @@ const Object _keep = Object();
 /// Live status of the PR shown in the chat's merge bar.
 final prBarProvider = FutureProvider.autoDispose
     .family<(PullRequestInfo, CiState), (RepoRef, int)>((ref, a) async {
-  final gh = requireGitHub(ref);
-  final pr = await gh.getPullRequest(a.$1, a.$2);
-  final ci = pr.isOpen ? await gh.ciState(a.$1, pr.headSha) : CiState.none;
-  return (pr, ci);
-});
+      final gh = requireGitHub(ref);
+      final pr = await gh.getPullRequest(a.$1, a.$2);
+      final ci = pr.isOpen ? await gh.ciState(a.$1, pr.headSha) : CiState.none;
+      return (pr, ci);
+    });
 
 class ChatController extends Notifier<ChatState> {
   ChatController(this.repo);
@@ -118,6 +127,7 @@ class ChatController extends Notifier<ChatState> {
   final List<ChatMessage> _history = [];
   final SessionState _session = SessionState();
   String? _tree;
+  String? _repoMap;
   bool _cancelled = false;
 
   @override
@@ -174,6 +184,7 @@ class ChatController extends Notifier<ChatState> {
 
   void stop() {
     _cancelled = true;
+    state = state.copyWith(queue: const []);
     final p = state.pending;
     if (p != null && !p.completer.isCompleted) p.completer.complete(false);
   }
@@ -183,15 +194,43 @@ class ChatController extends Notifier<ChatState> {
     if (p != null && !p.completer.isCompleted) p.completer.complete(ok);
   }
 
-  Future<void> send(String text) async {
+  Future<void> send(String text, {List<String> images = const []}) async {
     final t = text.trim();
-    if (t.isEmpty || state.running) return;
-    final msg = ChatMessage.user(t);
+    if (t.isEmpty && images.isEmpty) return;
+    if (state.running) {
+      // Background queue: it starts right after the current task.
+      if (images.isEmpty) state = state.copyWith(queue: [...state.queue, t]);
+      return;
+    }
+    await _startTask(t, images);
+    // Drain the queue while tasks finish cleanly; each starts a fresh branch.
+    while (!_cancelled && state.error == null && state.queue.isNotEmpty) {
+      final next = state.queue.first;
+      state = state.copyWith(queue: state.queue.sublist(1));
+      _session.workingBranch = null;
+      _session.openPrNumber = null;
+      await _startTask(next, const []);
+    }
+    if (_cancelled) state = state.copyWith(queue: const []);
+  }
+
+  void removeQueued(int i) {
+    if (i < 0 || i >= state.queue.length) return;
+    state = state.copyWith(queue: [...state.queue]..removeAt(i));
+  }
+
+  Future<void> _startTask(String t, List<String> images) async {
+    final msg = ChatMessage.user(t, images: images);
     _history.add(msg);
     _session.turn++;
     _session.commitsThisTurn = 0;
+    _session.ciHintGiven = false;
     state = state.copyWith(
-        messages: List.of(_history), limitReached: false, error: null, notice: null);
+      messages: List.of(_history),
+      limitReached: false,
+      error: null,
+      notice: null,
+    );
     await _runTurn();
   }
 
@@ -210,8 +249,10 @@ class ChatController extends Notifier<ChatState> {
     final router = ref.read(routerStoreProvider);
     final keepAlive = ref.read(keepAliveProvider);
     unawaited(keepAlive.start('RepoPilot', repo.fullName));
-    final lastUser = _history.lastWhere((m) => m.role == ChatRole.user,
-        orElse: () => ChatMessage.user(''));
+    final lastUser = _history.lastWhere(
+      (m) => m.role == ChatRole.user,
+      orElse: () => ChatMessage.user(''),
+    );
     final tier = TaskClassifier.classify(lastUser.text);
     String? usedWorkerId;
     var ok = false;
@@ -233,7 +274,9 @@ class ChatController extends Notifier<ChatState> {
       }
       Leader? debugger;
       final dbgId = settings.debugReviewerId;
-      if (dbgId != null && settings.maxDebugRounds > 0 && tier != TaskTier.light) {
+      if (dbgId != null &&
+          settings.maxDebugRounds > 0 &&
+          tier != TaskTier.light) {
         try {
           final p = await buildLlmProvider(settings.modelById(dbgId), store);
           debugger = Leader(
@@ -247,7 +290,24 @@ class ChatController extends Notifier<ChatState> {
           // Debug reviewer has no key; skip it silently.
         }
       }
+      Leader? comparer;
+      final cmpId = settings.compareModelId;
+      if (leader != null && cmpId != null && tier == TaskTier.hard) {
+        try {
+          comparer = Leader(
+            [await buildLlmProvider(settings.modelById(cmpId), store)],
+            onRequest: (id) => router.countRequest(id),
+            onFailure: (id, e) => _recordFailure(router, id, tier, e),
+            onUsage: (id, u) =>
+                ref.read(usageStoreProvider).add(repo.fullName, id, u.total),
+          );
+        } on AppException {
+          // Second planner has no key; plan with the leader alone.
+        }
+      }
       _tree ??= await _loadTree(gh);
+      _repoMap ??= await _loadRepoMap(gh);
+      _session.testFirst = settings.testFirst;
       final notes = await ref.read(notesStoreProvider).read(repo.fullName);
       final executor = ToolExecutor(
         github: gh,
@@ -255,13 +315,21 @@ class ChatController extends Notifier<ChatState> {
         state: _session,
         notes: ref.read(notesStoreProvider),
       );
-      final langName = settings.languageCode == 'ar' ? 'Arabic (Egyptian dialect is fine)' : 'English';
-      final loop = AgentLoop(providers: workers, executor: executor, tools: workerTools);
+      final langName = settings.languageCode == 'ar'
+          ? 'Arabic (Egyptian dialect is fine)'
+          : 'English';
+      final loop = AgentLoop(
+        providers: workers,
+        executor: executor,
+        tools: workerTools,
+      );
       final orchestrator = TurnOrchestrator(
         worker: loop,
         leader: leader,
         maxReviewRounds: settings.maxReviewRounds,
         debugger: debugger,
+        comparer: comparer,
+        onLesson: _lesson,
         maxDebugRounds: settings.maxDebugRounds,
         languageName: langName,
         repoName: repo.fullName,
@@ -272,20 +340,26 @@ class ChatController extends Notifier<ChatState> {
       );
       final outcome = await orchestrator.run(
         history: _history,
-        systemPrompt: (plan) => ContextBuilder.systemPrompt(
-          repo: repo,
-          tree: _tree!,
-          notes: notes,
-          languageName: langName,
-          workingBranch: _session.workingBranch,
-          leaderPlan: plan,
-        ),
+        systemPrompt: (plan) {
+          _session.plan = plan;
+          return ContextBuilder.systemPrompt(
+            repo: repo,
+            tree: _tree!,
+            notes: notes,
+            languageName: langName,
+            workingBranch: _session.workingBranch,
+            leaderPlan: plan,
+            repoMap: _repoMap ?? '',
+            testFirst: settings.testFirst,
+          );
+        },
         approve: _requestApproval,
         onEvent: (e) => _onEvent(e, router, tier),
         isCancelled: () => _cancelled,
         overBudget: () {
           final b = ref.read(settingsProvider).tokenBudget;
-          return b > 0 && ref.read(usageStoreProvider).forChat(repo.fullName) >= b;
+          return b > 0 &&
+              ref.read(usageStoreProvider).forChat(repo.fullName) >= b;
         },
       );
       usedWorkerId = loop.lastProviderId;
@@ -299,28 +373,86 @@ class ChatController extends Notifier<ChatState> {
     } on LlmAuthException catch (e) {
       state = state.copyWith(error: ChatError(ChatErrorKind.auth, e.message));
     } on LlmException catch (e) {
-      final gone = e.statusCode == 404 ||
+      final gone =
+          e.statusCode == 404 ||
           (e.statusCode == 400 && e.message.toLowerCase().contains('model'));
       state = state.copyWith(
-          error: ChatError(gone ? ChatErrorKind.model : ChatErrorKind.other, e.message));
+        error: ChatError(
+          gone ? ChatErrorKind.model : ChatErrorKind.other,
+          e.message,
+        ),
+      );
     } on AppException catch (e) {
       state = state.copyWith(error: ChatError(ChatErrorKind.other, e.message));
     } catch (e) {
-      state = state.copyWith(error: ChatError(ChatErrorKind.other, 'Unexpected error: $e'));
+      state = state.copyWith(
+        error: ChatError(ChatErrorKind.other, 'Unexpected error: $e'),
+      );
     } finally {
       if (ok && usedWorkerId != null) {
         unawaited(router.recordResult(usedWorkerId, tier, success: true));
       }
       unawaited(keepAlive.stop());
       state = state.copyWith(
-          running: false,
-          streaming: '',
-          currentTool: null,
-          pending: null,
-          messages: List.of(_history),
-          branch: _session.workingBranch,
-          prNumber: _session.openPrNumber);
+        running: false,
+        streaming: '',
+        currentTool: null,
+        pending: null,
+        messages: List.of(_history),
+        branch: _session.workingBranch,
+        prNumber: _session.openPrNumber,
+      );
       await ref.read(chatStoreProvider).save(repo.fullName, _history);
+    }
+  }
+
+  /// One-line lesson into the repo memory (read by the leader and worker).
+  void _lesson(String text) {
+    final one = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (one.isEmpty) return;
+    unawaited(
+      ref
+          .read(notesStoreProvider)
+          .append(
+            repo.fullName,
+            one.length > 220 ? '${one.substring(0, 220)}…' : one,
+          ),
+    );
+  }
+
+  /// Code map, cached per default-branch commit. Built from up to 60 files.
+  Future<String> _loadRepoMap(GitHubService gh) async {
+    try {
+      final store = ref.read(repoMapStoreProvider);
+      final sha = await gh.branchSha(repo, repo.defaultBranch);
+      final cached = store.read(repo.fullName, sha);
+      if (cached != null) return cached;
+      final tree = await gh.getTree(repo);
+      final files = tree.where(RepoMap.isSource).take(60).toList();
+      final texts = <String, String>{};
+      for (var i = 0; i < files.length; i += 8) {
+        final batch = files.skip(i).take(8);
+        final got = await Future.wait(
+          batch.map((f) async {
+            try {
+              return MapEntry(
+                f.path,
+                (await gh.readFile(repo, f.path, maxChars: 40000)).text,
+              );
+            } on AppException {
+              return null;
+            }
+          }),
+        );
+        for (final e in got) {
+          if (e != null) texts[e.key] = e.value;
+        }
+      }
+      final map = RepoMap.render(texts);
+      await store.write(repo.fullName, sha, map);
+      return map;
+    } on AppException {
+      return '';
     }
   }
 
@@ -336,8 +468,24 @@ class ChatController extends Notifier<ChatState> {
     final n = _session.openPrNumber ?? state.prNumber;
     if (n == null) return;
     await requireGitHub(ref).mergePullRequest(repo, n);
+    _lesson('Merged PR #$n on ${_session.workingBranch ?? 'branch'}');
     _session.openPrNumber = null;
     _session.workingBranch = null;
+  }
+
+  /// One-tap rollback: opens a revert PR for the merged PR shown in the bar.
+  Future<void> rollbackMerged() async {
+    final n = state.prNumber;
+    if (n == null) return;
+    final gh = requireGitHub(ref);
+    final pr = await gh.getPullRequest(repo, n);
+    final revert = await gh.undoPullRequest(repo, pr);
+    _lesson('Rolled back PR #$n (${pr.title})');
+    if (revert != null) {
+      _session.openPrNumber = revert.number;
+      state = state.copyWith(prNumber: revert.number);
+      _note(S(ref.read(settingsProvider).languageCode).rollbackOpened);
+    }
   }
 
   Future<void> _autoMerge(GitHubService gh, TurnOutcome outcome) async {
@@ -389,11 +537,16 @@ class ChatController extends Notifier<ChatState> {
     return out;
   }
 
-  Map<String, int> _limits(AppSettings s) =>
-      {for (final m in s.models) m.id: m.dailyLimit};
+  Map<String, int> _limits(AppSettings s) => {
+    for (final m in s.models) m.id: m.dailyLimit,
+  };
 
   Future<List<LlmProvider>> _workerProviders(
-      AppSettings s, SecureStore store, RouterStore router, TaskTier tier) async {
+    AppSettings s,
+    SecureStore store,
+    RouterStore router,
+    TaskTier tier,
+  ) async {
     if (state.modelId == 'auto') {
       final ids = ModelRouter.order(
         chain: s.workerChain,
@@ -403,9 +556,13 @@ class ChatController extends Notifier<ChatState> {
         dailyLimits: _limits(s),
       );
       if (ids.isEmpty) {
-        throw LlmAuthException('No worker model is ready. Add a key and pick a model in Settings.');
+        throw LlmAuthException(
+          'No worker model is ready. Add a key and pick a model in Settings.',
+        );
       }
-      return [for (final id in ids) await buildLlmProvider(s.modelById(id), store)];
+      return [
+        for (final id in ids) await buildLlmProvider(s.modelById(id), store),
+      ];
     }
     final primary = await buildLlmProvider(s.modelById(state.modelId), store);
     final providers = [primary];
@@ -421,7 +578,11 @@ class ChatController extends Notifier<ChatState> {
   }
 
   Future<List<LlmProvider>> _leaderProviders(
-      AppSettings s, SecureStore store, RouterStore router, TaskTier tier) async {
+    AppSettings s,
+    SecureStore store,
+    RouterStore router,
+    TaskTier tier,
+  ) async {
     final ids = ModelRouter.order(
       chain: s.leaderChain,
       available: await _usable(s, store),
@@ -429,7 +590,9 @@ class ChatController extends Notifier<ChatState> {
       state: router,
       dailyLimits: _limits(s),
     );
-    return [for (final id in ids) await buildLlmProvider(s.modelById(id), store)];
+    return [
+      for (final id in ids) await buildLlmProvider(s.modelById(id), store),
+    ];
   }
 
   void _recordFailure(RouterStore router, String id, TaskTier tier, Object e) {
@@ -464,11 +627,12 @@ class ChatController extends Notifier<ChatState> {
         state = state.copyWith(streaming: '');
       case AgentMessageAdded():
         state = state.copyWith(
-            messages: List.of(_history),
-            streaming: '',
-            currentTool: null,
-            branch: _session.workingBranch,
-            prNumber: _session.openPrNumber);
+          messages: List.of(_history),
+          streaming: '',
+          currentTool: null,
+          branch: _session.workingBranch,
+          prNumber: _session.openPrNumber,
+        );
       case AgentToolStarted(:final call):
         state = state.copyWith(currentTool: call);
       case AgentUsageEvent(:final usage, :final providerId):
@@ -477,14 +641,20 @@ class ChatController extends Notifier<ChatState> {
         state = state.copyWith(chatTokens: u.forChat(repo.fullName));
       case AgentRequestStarted(:final providerId):
         unawaited(router.countRequest(providerId));
-      case AgentProviderSwitched(:final from, :final to, :final fromId, :final error):
+      case AgentProviderSwitched(
+        :final from,
+        :final to,
+        :final fromId,
+        :final error,
+      ):
         if (error != null) _recordFailure(router, fromId, tier, error);
         state = state.copyWith(notice: '$from → $to');
       case AgentLimitReached():
         state = state.copyWith(limitReached: true);
       case AgentBudgetReached():
         state = state.copyWith(
-            error: const ChatError(ChatErrorKind.budget, 'Token budget reached.'));
+          error: const ChatError(ChatErrorKind.budget, 'Token budget reached.'),
+        );
     }
   }
 
@@ -492,13 +662,21 @@ class ChatController extends Notifier<ChatState> {
     final s = WidgetsBinding.instance.lifecycleState;
     if (s == null || s == AppLifecycleState.resumed) return;
     if (!ref.read(settingsProvider).notificationsEnabled) return;
-    final last = _history.lastWhere((m) => m.role == ChatRole.assistant,
-        orElse: () => ChatMessage(role: ChatRole.assistant, text: ''));
+    final last = _history.lastWhere(
+      (m) => m.role == ChatRole.assistant,
+      orElse: () => ChatMessage(role: ChatRole.assistant, text: ''),
+    );
     final body = last.text.isEmpty ? repo.fullName : last.text;
-    await ref.read(notifierProvider).show(
-        'RepoPilot', body.length > 120 ? '${body.substring(0, 120)}…' : body);
+    await ref
+        .read(notifierProvider)
+        .show(
+          'RepoPilot',
+          body.length > 120 ? '${body.substring(0, 120)}…' : body,
+        );
   }
 }
 
 final chatControllerProvider =
-    NotifierProvider.family<ChatController, ChatState, RepoRef>(ChatController.new);
+    NotifierProvider.family<ChatController, ChatState, RepoRef>(
+      ChatController.new,
+    );

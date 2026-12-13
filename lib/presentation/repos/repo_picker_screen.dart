@@ -46,7 +46,8 @@ class _RepoPickerScreenState extends ConsumerState<RepoPickerScreen> {
             icon: const Icon(Icons.settings),
             tooltip: s.settings,
             onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
+              MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+            ),
           ),
         ],
       ),
@@ -70,25 +71,32 @@ class _RepoPickerScreenState extends ConsumerState<RepoPickerScreen> {
               error: (e, _) => Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text(s.error('$e'), textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                    FilledButton(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(s.error('$e'), textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      FilledButton(
                         onPressed: () => ref.invalidate(reposProvider),
-                        child: Text(s.retry)),
-                  ]),
+                        child: Text(s.retry),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               data: (all) {
                 final list = all
-                    .where((r) => _q.isEmpty || r.fullName.toLowerCase().contains(_q))
+                    .where(
+                      (r) =>
+                          _q.isEmpty || r.fullName.toLowerCase().contains(_q),
+                    )
                     .toList();
                 final recentRepos = _q.isEmpty
                     ? recent
-                        .map((n) => all.where((r) => r.fullName == n))
-                        .where((m) => m.isNotEmpty)
-                        .map((m) => m.first)
-                        .toList()
+                          .map((n) => all.where((r) => r.fullName == n))
+                          .where((m) => m.isNotEmpty)
+                          .map((m) => m.first)
+                          .toList()
                     : <RepoInfo>[];
                 return RefreshIndicator(
                   onRefresh: () async {
@@ -96,30 +104,47 @@ class _RepoPickerScreenState extends ConsumerState<RepoPickerScreen> {
                     await ref.read(reposProvider.future);
                   },
                   child: list.isEmpty
-                      ? ListView(children: [
-                          Padding(
+                      ? ListView(
+                          children: [
+                            Padding(
                               padding: const EdgeInsets.all(40),
-                              child: Center(child: Text(s.noRepos)))
-                        ])
+                              child: Center(child: Text(s.noRepos)),
+                            ),
+                          ],
+                        )
                       : ListView(
                           children: [
                             if (recentRepos.isNotEmpty) ...[
                               Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                                child: Text(s.recent,
-                                    style: Theme.of(context).textTheme.labelLarge),
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  8,
+                                  16,
+                                  0,
+                                ),
+                                child: Text(
+                                  s.recent,
+                                  style: Theme.of(context).textTheme.labelLarge,
+                                ),
                               ),
                               SizedBox(
                                 height: 48,
                                 child: ListView(
                                   scrollDirection: Axis.horizontal,
-                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
                                   children: [
                                     for (final r in recentRepos)
                                       Padding(
-                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 6,
+                                        ),
                                         child: ActionChip(
-                                            label: Text(r.name), onPressed: () => _open(r)),
+                                          label: Text(r.name),
+                                          onPressed: () => _open(r),
+                                        ),
                                       ),
                                   ],
                                 ),
@@ -128,12 +153,22 @@ class _RepoPickerScreenState extends ConsumerState<RepoPickerScreen> {
                             ],
                             for (final r in list)
                               ListTile(
-                                leading: Icon(r.isPrivate ? Icons.lock_outline : Icons.folder_open),
+                                leading: Icon(
+                                  r.isPrivate
+                                      ? Icons.lock_outline
+                                      : Icons.folder_open,
+                                ),
                                 title: Text(r.fullName),
                                 subtitle: r.description == null
                                     ? null
-                                    : Text(r.description!, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                trailing: r.language == null ? null : Text(r.language!),
+                                    : Text(
+                                        r.description!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                trailing: r.language == null
+                                    ? null
+                                    : Text(r.language!),
                                 onTap: () => _open(r),
                               ),
                           ],

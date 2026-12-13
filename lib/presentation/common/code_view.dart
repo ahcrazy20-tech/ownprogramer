@@ -4,11 +4,31 @@ import 'package:highlight/highlight.dart' as hl;
 import '../../core/line_diff.dart';
 
 const _extToLang = {
-  'dart': 'dart', 'kt': 'kotlin', 'kts': 'kotlin', 'java': 'java', 'js': 'javascript',
-  'ts': 'typescript', 'json': 'json', 'yaml': 'yaml', 'yml': 'yaml', 'md': 'markdown',
-  'py': 'python', 'html': 'xml', 'xml': 'xml', 'css': 'css', 'sh': 'bash',
-  'gradle': 'gradle', 'swift': 'swift', 'go': 'go', 'rs': 'rust', 'c': 'cpp',
-  'cpp': 'cpp', 'h': 'cpp', 'sql': 'sql', 'properties': 'properties', 'toml': 'ini',
+  'dart': 'dart',
+  'kt': 'kotlin',
+  'kts': 'kotlin',
+  'java': 'java',
+  'js': 'javascript',
+  'ts': 'typescript',
+  'json': 'json',
+  'yaml': 'yaml',
+  'yml': 'yaml',
+  'md': 'markdown',
+  'py': 'python',
+  'html': 'xml',
+  'xml': 'xml',
+  'css': 'css',
+  'sh': 'bash',
+  'gradle': 'gradle',
+  'swift': 'swift',
+  'go': 'go',
+  'rs': 'rust',
+  'c': 'cpp',
+  'cpp': 'cpp',
+  'h': 'cpp',
+  'sql': 'sql',
+  'properties': 'properties',
+  'toml': 'ini',
 };
 
 String? languageFor(String path) {
@@ -25,7 +45,9 @@ class _Theme {
     if (cls.contains('comment') || cls.contains('quote')) {
       return dark ? const Color(0xFF8B949E) : const Color(0xFF6A737D);
     }
-    if (cls.contains('keyword') || cls.contains('selector-tag') || cls.contains('built_in')) {
+    if (cls.contains('keyword') ||
+        cls.contains('selector-tag') ||
+        cls.contains('built_in')) {
       return dark ? const Color(0xFFFF7B72) : const Color(0xFFD73A49);
     }
     if (cls.contains('string') || cls.contains('regexp')) {
@@ -34,22 +56,35 @@ class _Theme {
     if (cls.contains('number') || cls.contains('literal')) {
       return dark ? const Color(0xFF79C0FF) : const Color(0xFF005CC5);
     }
-    if (cls.contains('title') || cls.contains('function') || cls.contains('class')) {
+    if (cls.contains('title') ||
+        cls.contains('function') ||
+        cls.contains('class')) {
       return dark ? const Color(0xFFD2A8FF) : const Color(0xFF6F42C1);
     }
-    if (cls.contains('attr') || cls.contains('attribute') || cls.contains('variable')) {
+    if (cls.contains('attr') ||
+        cls.contains('attribute') ||
+        cls.contains('variable')) {
       return dark ? const Color(0xFF7EE787) : const Color(0xFF22863A);
     }
     return null;
   }
 }
 
-List<TextSpan> _toSpans(List<hl.Node>? nodes, _Theme theme, [String? inherited]) {
+List<TextSpan> _toSpans(
+  List<hl.Node>? nodes,
+  _Theme theme, [
+  String? inherited,
+]) {
   final out = <TextSpan>[];
   for (final n in nodes ?? const <hl.Node>[]) {
     final cls = n.className ?? inherited;
     if (n.value != null) {
-      out.add(TextSpan(text: n.value, style: TextStyle(color: theme.colorFor(cls))));
+      out.add(
+        TextSpan(
+          text: n.value,
+          style: TextStyle(color: theme.colorFor(cls)),
+        ),
+      );
     } else {
       out.addAll(_toSpans(n.children, theme, cls));
     }
@@ -58,7 +93,12 @@ List<TextSpan> _toSpans(List<hl.Node>? nodes, _Theme theme, [String? inherited])
 }
 
 /// Syntax-highlighted text for a (small) piece of code. Falls back to plain text.
-TextSpan highlightSpan(String code, String? lang, {required bool dark, TextStyle? style}) {
+TextSpan highlightSpan(
+  String code,
+  String? lang, {
+  required bool dark,
+  TextStyle? style,
+}) {
   final theme = _Theme(dark);
   try {
     final r = hl.highlight.parse(code, language: lang, autoDetection: false);
@@ -72,7 +112,12 @@ TextSpan highlightSpan(String code, String? lang, {required bool dark, TextStyle
 const _mono = TextStyle(fontFamily: 'monospace', fontSize: 12.5, height: 1.35);
 
 class CodeView extends StatelessWidget {
-  const CodeView({super.key, required this.code, this.language, this.maxLines = 600});
+  const CodeView({
+    super.key,
+    required this.code,
+    this.language,
+    this.maxLines = 600,
+  });
   final String code;
   final String? language;
   final int maxLines;
@@ -100,11 +145,17 @@ class CodeView extends StatelessWidget {
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: SelectableText.rich(
-            TextSpan(children: [
-              highlightSpan(text, language,
-                  dark: dark, style: _mono.copyWith(color: color)),
-              if (more > 0) TextSpan(text: '\n… $more more lines'),
-            ]),
+            TextSpan(
+              children: [
+                highlightSpan(
+                  text,
+                  language,
+                  dark: dark,
+                  style: _mono.copyWith(color: color),
+                ),
+                if (more > 0) TextSpan(text: '\n… $more more lines'),
+              ],
+            ),
           ),
         ),
       ),
@@ -114,7 +165,12 @@ class CodeView extends StatelessWidget {
 
 /// Renders a computed diff with colored +/- lines and syntax highlighting.
 class DiffView extends StatelessWidget {
-  const DiffView({super.key, required this.diff, this.language, this.maxLines = 400});
+  const DiffView({
+    super.key,
+    required this.diff,
+    this.language,
+    this.maxLines = 400,
+  });
   final DiffResult diff;
   final String? language;
   final int maxLines;
@@ -158,21 +214,35 @@ class DiffView extends StatelessWidget {
               for (final l in capped)
                 Container(
                   color: switch (l.kind) {
-                    DiffKind.added => const Color(0xFF2EA043).withValues(alpha: dark ? 0.25 : 0.18),
-                    DiffKind.removed => const Color(0xFFF85149).withValues(alpha: dark ? 0.25 : 0.18),
+                    DiffKind.added => const Color(
+                      0xFF2EA043,
+                    ).withValues(alpha: dark ? 0.25 : 0.18),
+                    DiffKind.removed => const Color(
+                      0xFFF85149,
+                    ).withValues(alpha: dark ? 0.25 : 0.18),
                     DiffKind.same => null,
                   },
                   padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Text.rich(TextSpan(children: [
+                  child: Text.rich(
                     TextSpan(
-                        text: switch (l.kind) {
-                          DiffKind.added => '+ ',
-                          DiffKind.removed => '- ',
-                          DiffKind.same => '  ',
-                        },
-                        style: base),
-                    highlightSpan(l.text, language, dark: dark, style: base),
-                  ])),
+                      children: [
+                        TextSpan(
+                          text: switch (l.kind) {
+                            DiffKind.added => '+ ',
+                            DiffKind.removed => '- ',
+                            DiffKind.same => '  ',
+                          },
+                          style: base,
+                        ),
+                        highlightSpan(
+                          l.text,
+                          language,
+                          dark: dark,
+                          style: base,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               if (shown.length > maxLines)
                 Text('… ${shown.length - maxLines} more lines', style: base),
@@ -207,22 +277,37 @@ class PatchView extends StatelessWidget {
               for (final l in capped)
                 Container(
                   color: l.startsWith('+')
-                      ? const Color(0xFF2EA043).withValues(alpha: dark ? 0.25 : 0.18)
+                      ? const Color(0xFF2EA043)
+                            .withValues(alpha: dark ? 0.25 : 0.18)
                       : l.startsWith('-')
-                          ? const Color(0xFFF85149).withValues(alpha: dark ? 0.25 : 0.18)
-                          : l.startsWith('@@')
-                              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.12)
-                              : null,
+                      ? const Color(0xFFF85149)
+                            .withValues(alpha: dark ? 0.25 : 0.18)
+                      : l.startsWith('@@')
+                      ? Theme.of(context).colorScheme.primary
+                            .withValues(alpha: 0.12)
+                      : null,
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: l.startsWith('@@')
                       ? Text(l, style: base)
-                      : Text.rich(TextSpan(children: [
-                          TextSpan(text: l.isEmpty ? ' ' : l.substring(0, 1), style: base),
-                          highlightSpan(l.isEmpty ? '' : l.substring(1), language,
-                              dark: dark, style: base),
-                        ])),
+                      : Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: l.isEmpty ? ' ' : l.substring(0, 1),
+                                style: base,
+                              ),
+                              highlightSpan(
+                                l.isEmpty ? '' : l.substring(1),
+                                language,
+                                dark: dark,
+                                style: base,
+                              ),
+                            ],
+                          ),
+                        ),
                 ),
-              if (lines.length > 500) Text('… ${lines.length - 500} more lines', style: base),
+              if (lines.length > 500)
+                Text('… ${lines.length - 500} more lines', style: base),
             ],
           ),
         ),

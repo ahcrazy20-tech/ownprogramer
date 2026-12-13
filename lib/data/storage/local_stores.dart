@@ -19,7 +19,10 @@ class PrefsNotesStore implements NotesStore {
     final cur = await read(repo);
     final next = cur.trim().isEmpty ? '- $note' : '$cur\n- $note';
     // Keep the notes small: they are sent with every request.
-    await write(repo, next.length > 3000 ? next.substring(next.length - 3000) : next);
+    await write(
+      repo,
+      next.length > 3000 ? next.substring(next.length - 3000) : next,
+    );
   }
 }
 
@@ -40,7 +43,9 @@ class ChatStore {
   }
 
   Future<void> save(String repo, List<ChatMessage> messages) {
-    final tail = messages.length > 80 ? messages.sublist(messages.length - 80) : messages;
+    final tail = messages.length > 80
+        ? messages.sublist(messages.length - 80)
+        : messages;
     // Drop a leading tool message left orphaned by trimming.
     var start = 0;
     while (start < tail.length && tail[start].role != ChatRole.user) {
@@ -49,12 +54,13 @@ class ChatStore {
     final trimmed = tail.sublist(start).map((m) {
       if (m.role == ChatRole.tool && m.text.length > 3000) {
         return ChatMessage(
-            role: m.role,
-            text: '${m.text.substring(0, 3000)}\n[truncated]',
-            toolCallId: m.toolCallId,
-            toolName: m.toolName,
-            isError: m.isError,
-            at: m.at);
+          role: m.role,
+          text: '${m.text.substring(0, 3000)}\n[truncated]',
+          toolCallId: m.toolCallId,
+          toolName: m.toolName,
+          isError: m.isError,
+          at: m.at,
+        );
       }
       return m;
     }).toList();
@@ -86,7 +92,8 @@ class UsageStore {
   Future<void> resetChat(String repo) => _p.remove('usage_chat_$repo');
 
   Future<void> resetAll() async {
-    for (final k in _p.getKeys().where((k) => k.startsWith('usage_')).toList()) {
+    for (final k
+        in _p.getKeys().where((k) => k.startsWith('usage_')).toList()) {
       await _p.remove(k);
     }
   }
@@ -104,4 +111,23 @@ class RecentReposStore {
     l.insert(0, fullName);
     await _p.setStringList(_k, l.take(8).toList());
   }
+}
+
+/// Cached repo maps, keyed by repo and the default-branch commit they were
+/// built from (a new commit invalidates the cache).
+class RepoMapStore {
+  RepoMapStore(this._p);
+  final SharedPreferences _p;
+  static String _k(String repo) => 'repomap_$repo';
+
+  String? read(String repo, String sha) {
+    final s = _p.getString(_k(repo));
+    if (s == null) return null;
+    final i = s.indexOf('\n');
+    if (i < 0 || s.substring(0, i) != sha) return null;
+    return s.substring(i + 1);
+  }
+
+  Future<void> write(String repo, String sha, String map) =>
+      _p.setString(_k(repo), '$sha\n$map');
 }

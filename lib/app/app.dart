@@ -13,11 +13,11 @@ class RepoPilotApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     ThemeData theme(Brightness b) => ThemeData(
-          useMaterial3: true,
-          colorSchemeSeed: const Color(0xFF3B82F6),
-          brightness: b,
-          cardTheme: const CardThemeData(margin: EdgeInsets.symmetric(vertical: 4)),
-        );
+      useMaterial3: true,
+      colorSchemeSeed: const Color(0xFF3B82F6),
+      brightness: b,
+      cardTheme: const CardThemeData(margin: EdgeInsets.symmetric(vertical: 4)),
+    );
     return MaterialApp(
       title: 'RepoPilot',
       debugShowCheckedModeBanner: false,
@@ -49,9 +49,11 @@ class _GateState extends ConsumerState<_Gate> {
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
     return auth.when(
-      loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (_, _) => const OnboardingScreen(),
-      data: (token) => token == null ? const OnboardingScreen() : const RepoPickerScreen(),
+      data: (token) =>
+          token == null ? const OnboardingScreen() : const RepoPickerScreen(),
     );
   }
 }

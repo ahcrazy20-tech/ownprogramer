@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../app/l10n.dart';
@@ -16,6 +17,7 @@ import '../common/code_view.dart';
 import '../common/model_picker.dart';
 import 'approval_card.dart';
 import 'chat_controller.dart';
+import 'templates.dart';
 import 'notes_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
@@ -45,17 +47,66 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void _scrollDown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients) {
-        _scroll.animateTo(_scroll.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 150), curve: Curves.easeOut);
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOut,
+        );
       }
     });
   }
 
+  final List<String> _images = [];
+
   void _send() {
     final t = _input.text;
-    if (t.trim().isEmpty) return;
+    if (t.trim().isEmpty && _images.isEmpty) return;
+    final imgs = List<String>.of(_images);
     _input.clear();
-    ref.read(chatControllerProvider(_ref).notifier).send(t);
+    setState(_images.clear);
+    ref.read(chatControllerProvider(_ref).notifier).send(t, images: imgs);
+  }
+
+  Future<void> _pickImage() async {
+    final f = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1280,
+      imageQuality: 70,
+    );
+    if (f == null) return;
+    final bytes = await f.readAsBytes();
+    if (!mounted) return;
+    setState(() => _images.add(base64Encode(bytes)));
+  }
+
+  Future<void> _pickTemplate() async {
+    final s = S.of(context);
+    final t = await showModalBottomSheet<TaskTemplate>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(
+                s.templates,
+                style: Theme.of(c).textTheme.titleMedium,
+              ),
+            ),
+            for (final t in taskTemplates)
+              ListTile(
+                leading: Text(t.icon, style: const TextStyle(fontSize: 22)),
+                title: Text(s.isAr ? t.ar : t.en),
+                onTap: () => Navigator.pop(c, t),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (t == null || !mounted) return;
+    ref
+        .read(chatControllerProvider(_ref).notifier)
+        .send(s.isAr ? t.promptAr : t.promptEn);
   }
 
   Future<void> _toggleVoice() async {
@@ -108,17 +159,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(widget.repo.name, style: const TextStyle(fontSize: 16)),
-          Text(
-            [
-              if (settings.leaderMode) s.leaderBadge,
-              if (st.branch != null) st.branch!,
-              budget > 0 ? '${st.chatTokens}/$budget' : s.tokens(st.chatTokens),
-            ].join(' · '),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ]),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.repo.name, style: const TextStyle(fontSize: 16)),
+            Text(
+              [
+                if (settings.leaderMode) s.leaderBadge,
+                if (st.branch != null) st.branch!,
+                budget > 0
+                    ? '${st.chatTokens}/$budget'
+                    : s.tokens(st.chatTokens),
+              ].join(' · '),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
         actions: [
           PopupMenuButton<String>(
             tooltip: s.model,
@@ -126,32 +182,48 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             initialValue: st.modelId,
             onSelected: (id) {
               if (id.startsWith('pick:')) {
-                chooseModelFor(context, ref, settings.modelById(id.substring(5)));
+                chooseModelFor(
+                  context,
+                  ref,
+                  settings.modelById(id.substring(5)),
+                );
               } else {
                 ctrl.setModel(id);
               }
             },
             itemBuilder: (_) => [
               CheckedPopupMenuItem(
-                  value: 'auto', checked: st.modelId == 'auto', child: Text(s.autoRouter)),
+                value: 'auto',
+                checked: st.modelId == 'auto',
+                child: Text(s.autoRouter),
+              ),
               for (final m in settings.models)
                 if (!m.id.startsWith('lead-'))
                   CheckedPopupMenuItem(
-                      value: m.id,
-                      checked: m.id == st.modelId,
-                      child: Text(m.model.isEmpty ? m.label : '${m.label} · ${m.model}')),
+                    value: m.id,
+                    checked: m.id == st.modelId,
+                    child: Text(
+                      m.model.isEmpty ? m.label : '${m.label} · ${m.model}',
+                    ),
+                  ),
               if (st.modelId != 'auto') const PopupMenuDivider(),
               if (st.modelId != 'auto')
                 PopupMenuItem(
-                    value: 'pick:${st.modelId}',
-                    child: Text(s.chooseModelFor(settings.modelById(st.modelId).label))),
+                  value: 'pick:${st.modelId}',
+                  child: Text(
+                    s.chooseModelFor(settings.modelById(st.modelId).label),
+                  ),
+                ),
             ],
           ),
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'notes') {
-                Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => NotesScreen(repo: widget.repo.ref)));
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => NotesScreen(repo: widget.repo.ref),
+                  ),
+                );
               } else if (v == 'clear') {
                 ctrl.clear();
               }
@@ -163,28 +235,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ),
         ],
       ),
-      body: Column(children: [
-        Expanded(
-          child: items.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Text(s.emptyChatHint,
+      body: Column(
+        children: [
+          Expanded(
+            child: items.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Text(
+                        s.emptyChatHint,
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Theme.of(context).hintColor)),
+                        style: TextStyle(color: Theme.of(context).hintColor),
+                      ),
+                    ),
+                  )
+                : ListView(
+                    controller: _scroll,
+                    padding: const EdgeInsets.all(12),
+                    children: items,
                   ),
-                )
-              : ListView(
-                  controller: _scroll,
-                  padding: const EdgeInsets.all(12),
-                  children: items,
-                ),
-        ),
-        if (st.running)
-          LinearProgressIndicator(minHeight: 2, value: st.pending != null ? 0 : null),
-        if (st.prNumber != null) _PrBar(repo: _ref, number: st.prNumber!, busy: st.running),
-        _composer(context, st, ctrl, s),
-      ]),
+          ),
+          if (st.running)
+            LinearProgressIndicator(
+              minHeight: 2,
+              value: st.pending != null ? 0 : null,
+            ),
+          if (st.prNumber != null)
+            _PrBar(repo: _ref, number: st.prNumber!, busy: st.running),
+          _composer(context, st, ctrl, s),
+        ],
+      ),
     );
   }
 
@@ -197,11 +277,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     for (final m in st.messages) {
       switch (m.role) {
         case ChatRole.user:
-          out.add(_Bubble(text: m.text, mine: true));
+          out.add(
+            _Bubble(
+              text: m.imageCount > 0
+                  ? '📷 ×${m.imageCount}\n${m.text}'
+                  : m.text,
+              mine: true,
+            ),
+          );
         case ChatRole.assistant:
-          if (m.text.trim().isNotEmpty) out.add(_Bubble(text: m.text, mine: false));
+          if (m.text.trim().isNotEmpty) {
+            out.add(_Bubble(text: m.text, mine: false));
+          }
           for (final c in m.toolCalls) {
-            out.add(ToolCard(call: c, result: results[c.id], running: st.currentTool?.id == c.id));
+            out.add(
+              ToolCard(
+                call: c,
+                result: results[c.id],
+                running: st.currentTool?.id == c.id,
+              ),
+            );
           }
         case ChatRole.tool:
           break;
@@ -209,34 +304,53 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           out.add(_NoteCard(text: m.text));
       }
     }
-    if (st.streaming.isNotEmpty) out.add(_Bubble(text: st.streaming, mine: false));
-    if (st.running && st.streaming.isEmpty && st.currentTool == null && st.pending == null) {
-      out.add(Padding(
+    if (st.streaming.isNotEmpty) {
+      out.add(_Bubble(text: st.streaming, mine: false));
+    }
+    if (st.running &&
+        st.streaming.isEmpty &&
+        st.currentTool == null &&
+        st.pending == null) {
+      out.add(
+        Padding(
           padding: const EdgeInsets.all(8),
-          child: Text(s.thinking, style: TextStyle(color: Theme.of(context).hintColor))));
+          child: Text(
+            s.thinking,
+            style: TextStyle(color: Theme.of(context).hintColor),
+          ),
+        ),
+      );
     }
     if (st.notice != null) {
       out.add(_Info(icon: Icons.swap_horiz, text: s.switchedModel(st.notice!)));
     }
     final p = st.pending;
     if (p != null) {
-      out.add(ApprovalCard(
-        key: ValueKey(p.hashCode),
-        request: p.request,
-        onDecision: ref.read(chatControllerProvider(_ref).notifier).resolveApproval,
-      ));
+      out.add(
+        ApprovalCard(
+          key: ValueKey(p.hashCode),
+          request: p.request,
+          onDecision: ref
+              .read(chatControllerProvider(_ref).notifier)
+              .resolveApproval,
+        ),
+      );
     }
     if (st.limitReached && !st.running) {
-      out.add(Card(
-        child: ListTile(
-          leading: const Icon(Icons.pause_circle_outline),
-          title: Text(s.limitReached(15)),
-          trailing: FilledButton(
-              onPressed: () =>
-                  ref.read(chatControllerProvider(_ref).notifier).send('continue'),
-              child: Text(s.continueWork)),
+      out.add(
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.pause_circle_outline),
+            title: Text(s.limitReached(15)),
+            trailing: FilledButton(
+              onPressed: () => ref
+                  .read(chatControllerProvider(_ref).notifier)
+                  .send('continue'),
+              child: Text(s.continueWork),
+            ),
+          ),
         ),
-      ));
+      );
     }
     final err = st.error;
     if (err != null) out.add(_errorCard(context, err, s));
@@ -257,83 +371,228 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       color: scheme.errorContainer,
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: TextStyle(color: scheme.onErrorContainer, fontWeight: FontWeight.w600)),
-          if (err.kind == ChatErrorKind.quota) ...[
-            const SizedBox(height: 4),
-            Text(s.quotaHelp, style: TextStyle(color: scheme.onErrorContainer)),
-          ],
-          if (err.kind == ChatErrorKind.budget) ...[
-            const SizedBox(height: 4),
-            Text(s.raiseBudget, style: TextStyle(color: scheme.onErrorContainer)),
-          ],
-          if (err.kind == ChatErrorKind.quota ||
-              err.kind == ChatErrorKind.auth ||
-              err.kind == ChatErrorKind.model)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(err.message,
-                  style: TextStyle(color: scheme.onErrorContainer, fontSize: 12)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                color: scheme.onErrorContainer,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            if (err.kind != ChatErrorKind.budget)
-              FilledButton.tonal(onPressed: ctrl.retry, child: Text(s.retry)),
-            if (err.kind == ChatErrorKind.model)
-              FilledButton(
-                  onPressed: () async {
-                    final cur = ref.read(settingsProvider).modelById(ref.read(chatControllerProvider(_ref)).modelId);
-                    final picked = await chooseModelFor(context, ref, cur);
-                    if (picked != null) ctrl.retry();
-                  },
-                  child: Text(s.chooseModelFor(settings.modelById(ref.read(chatControllerProvider(_ref)).modelId).label))),
-            if (err.kind == ChatErrorKind.quota || err.kind == ChatErrorKind.auth)
-              for (final m in settings.models.where((m) => m.id != ref.read(chatControllerProvider(_ref)).modelId))
-                OutlinedButton(
-                    onPressed: () {
-                      ctrl.setModel(m.id);
-                      ctrl.retry();
+            if (err.kind == ChatErrorKind.quota) ...[
+              const SizedBox(height: 4),
+              Text(
+                s.quotaHelp,
+                style: TextStyle(color: scheme.onErrorContainer),
+              ),
+            ],
+            if (err.kind == ChatErrorKind.budget) ...[
+              const SizedBox(height: 4),
+              Text(
+                s.raiseBudget,
+                style: TextStyle(color: scheme.onErrorContainer),
+              ),
+            ],
+            if (err.kind == ChatErrorKind.quota ||
+                err.kind == ChatErrorKind.auth ||
+                err.kind == ChatErrorKind.model)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  err.message,
+                  style: TextStyle(
+                    color: scheme.onErrorContainer,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                if (err.kind != ChatErrorKind.budget)
+                  FilledButton.tonal(
+                    onPressed: ctrl.retry,
+                    child: Text(s.retry),
+                  ),
+                if (err.kind == ChatErrorKind.model)
+                  FilledButton(
+                    onPressed: () async {
+                      final cur = ref
+                          .read(settingsProvider)
+                          .modelById(
+                            ref.read(chatControllerProvider(_ref)).modelId,
+                          );
+                      final picked = await chooseModelFor(context, ref, cur);
+                      if (picked != null) ctrl.retry();
                     },
-                    child: Text(m.label)),
-          ]),
-        ]),
+                    child: Text(
+                      s.chooseModelFor(
+                        settings
+                            .modelById(
+                              ref.read(chatControllerProvider(_ref)).modelId,
+                            )
+                            .label,
+                      ),
+                    ),
+                  ),
+                if (err.kind == ChatErrorKind.quota ||
+                    err.kind == ChatErrorKind.auth)
+                  for (final m in settings.models.where(
+                    (m) =>
+                        m.id != ref.read(chatControllerProvider(_ref)).modelId,
+                  ))
+                    OutlinedButton(
+                      onPressed: () {
+                        ctrl.setModel(m.id);
+                        ctrl.retry();
+                      },
+                      child: Text(m.label),
+                    ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _composer(BuildContext context, ChatState st, ChatController ctrl, S s) {
+  Widget _composer(
+    BuildContext context,
+    ChatState st,
+    ChatController ctrl,
+    S s,
+  ) {
     return SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(
-            child: TextField(
-              controller: _input,
-              minLines: 1,
-              maxLines: 6,
-              textInputAction: TextInputAction.newline,
-              decoration: InputDecoration(
-                hintText: _listening ? s.listening : s.typeMessage,
-                border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(24))),
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (st.queue.isNotEmpty)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Wrap(
+                  spacing: 6,
+                  children: [
+                    Text(
+                      s.queuedN(st.queue.length),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    for (var i = 0; i < st.queue.length; i++)
+                      InputChip(
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            st.queue[i],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        onDeleted: () => ctrl.removeQueued(i),
+                      ),
+                  ],
+                ),
               ),
+            if (_images.isNotEmpty)
+              SizedBox(
+                height: 64,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (var i = 0; i < _images.length; i++)
+                      Stack(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.memory(
+                                base64Decode(_images[i]),
+                                width: 56,
+                                height: 56,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
+                          PositionedDirectional(
+                            top: -4,
+                            end: -4,
+                            child: IconButton(
+                              iconSize: 16,
+                              icon: const Icon(Icons.cancel),
+                              onPressed: () =>
+                                  setState(() => _images.removeAt(i)),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _input,
+                    minLines: 1,
+                    maxLines: 6,
+                    textInputAction: TextInputAction.newline,
+                    decoration: InputDecoration(
+                      hintText: _listening
+                          ? s.listening
+                          : (st.running ? s.queueHint : s.typeMessage),
+                      border: const OutlineInputBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(24)),
+                      ),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: s.templates,
+                  icon: const Icon(Icons.bolt_outlined),
+                  onPressed: _pickTemplate,
+                ),
+                IconButton(
+                  tooltip: s.attachImage,
+                  icon: const Icon(Icons.image_outlined),
+                  onPressed: st.running ? null : _pickImage,
+                ),
+                IconButton(
+                  tooltip: s.listening,
+                  icon: Icon(
+                    _listening ? Icons.mic : Icons.mic_none,
+                    color: _listening
+                        ? Theme.of(context).colorScheme.error
+                        : null,
+                  ),
+                  onPressed: st.running ? null : _toggleVoice,
+                ),
+                if (st.running)
+                  IconButton(
+                    tooltip: s.stop,
+                    icon: const Icon(Icons.stop),
+                    onPressed: ctrl.stop,
+                  ),
+                IconButton.filled(
+                  tooltip: 'Send',
+                  icon: const Icon(Icons.send),
+                  onPressed: _send,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            tooltip: s.listening,
-            icon: Icon(_listening ? Icons.mic : Icons.mic_none,
-                color: _listening ? Theme.of(context).colorScheme.error : null),
-            onPressed: st.running ? null : _toggleVoice,
-          ),
-          st.running
-              ? IconButton.filled(
-                  tooltip: s.stop, icon: const Icon(Icons.stop), onPressed: ctrl.stop)
-              : IconButton.filled(
-                  tooltip: 'Send', icon: const Icon(Icons.send), onPressed: _send),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -356,8 +615,10 @@ class _PrBarState extends ConsumerState<_PrBar> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 20),
-        (_) => ref.invalidate(prBarProvider((widget.repo, widget.number))));
+    _timer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => ref.invalidate(prBarProvider((widget.repo, widget.number))),
+    );
   }
 
   @override
@@ -372,24 +633,66 @@ class _PrBarState extends ConsumerState<_PrBar> {
       builder: (c) => AlertDialog(
         content: Text(s.mergeConfirm),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(s.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(s.confirm)),
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(s.confirm),
+          ),
         ],
       ),
     );
     if (ok != true || !mounted) return;
     setState(() => _merging = true);
     try {
-      await ref.read(chatControllerProvider(widget.repo).notifier).mergeOpenPr();
+      await ref
+          .read(chatControllerProvider(widget.repo).notifier)
+          .mergeOpenPr();
     } on AppException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     } finally {
       if (mounted) {
         setState(() => _merging = false);
         ref.invalidate(prBarProvider((widget.repo, widget.number)));
       }
+    }
+  }
+
+  Future<void> _rollback(S s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        content: Text(s.rollbackConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(s.confirm),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _merging = true);
+    try {
+      await ref
+          .read(chatControllerProvider(widget.repo).notifier)
+          .rollbackMerged();
+    } on AppException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _merging = false);
     }
   }
 
@@ -410,24 +713,36 @@ class _PrBarState extends ConsumerState<_PrBar> {
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Row(children: [
-          Expanded(
-            child: Text(
-              pr.merged
-                  ? '${s.prBarTitle(pr.number)} · ${s.mergedOk}'
-                  : pr.isOpen
-                      ? '${s.prBarTitle(pr.number)} · $ciText'
-                      : '${s.prBarTitle(pr.number)} · ${s.stateClosed}',
-              style: Theme.of(context).textTheme.bodyMedium,
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                pr.merged
+                    ? '${s.prBarTitle(pr.number)} · ${s.mergedOk}'
+                    : pr.isOpen
+                    ? '${s.prBarTitle(pr.number)} · $ciText'
+                    : '${s.prBarTitle(pr.number)} · ${s.stateClosed}',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
             ),
-          ),
-          if (pr.isOpen)
-            FilledButton.icon(
-              icon: const Icon(Icons.merge),
-              label: Text(s.mergeNow),
-              onPressed: (_merging || widget.busy || ci == CiState.failure) ? null : () => _merge(s),
-            ),
-        ]),
+            if (pr.merged)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.undo),
+                label: Text(s.rollback),
+                onPressed: (_merging || widget.busy)
+                    ? null
+                    : () => _rollback(s),
+              ),
+            if (pr.isOpen)
+              FilledButton.icon(
+                icon: const Icon(Icons.merge),
+                label: Text(s.mergeNow),
+                onPressed: (_merging || widget.busy || ci == CiState.failure)
+                    ? null
+                    : () => _merge(s),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -446,12 +761,22 @@ class _NoteCard extends StatelessWidget {
     return Card(
       color: scheme.secondaryContainer,
       child: body.isEmpty
-          ? ListTile(dense: true, title: Text(title, style: TextStyle(color: scheme.onSecondaryContainer)))
+          ? ListTile(
+              dense: true,
+              title: Text(
+                title,
+                style: TextStyle(color: scheme.onSecondaryContainer),
+              ),
+            )
           : Theme(
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              data: Theme.of(context)
+                  .copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
                 dense: true,
-                title: Text(title, style: TextStyle(color: scheme.onSecondaryContainer)),
+                title: Text(
+                  title,
+                  style: TextStyle(color: scheme.onSecondaryContainer),
+                ),
                 childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
                 children: [SelectableText(body)],
@@ -467,13 +792,17 @@ class _Info extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(children: [
-          Icon(icon, size: 16),
-          const SizedBox(width: 6),
-          Expanded(child: Text(text, style: Theme.of(context).textTheme.bodySmall)),
-        ]),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      children: [
+        Icon(icon, size: 16),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Bubble extends StatelessWidget {
@@ -485,11 +814,15 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Align(
-      alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+      alignment: mine
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.92),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.92,
+        ),
         decoration: BoxDecoration(
           color: mine ? scheme.primaryContainer : scheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(16),
@@ -512,16 +845,22 @@ class MessageText extends StatelessWidget {
     var last = 0;
     for (final m in fence.allMatches(text)) {
       if (m.start > last) parts.add(_plain(text.substring(last, m.start)));
-      parts.add(Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: CodeView(
+      parts.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: CodeView(
             code: m.group(2)!.trimRight(),
-            language: m.group(1)!.isEmpty ? null : m.group(1)),
-      ));
+            language: m.group(1)!.isEmpty ? null : m.group(1),
+          ),
+        ),
+      );
       last = m.end;
     }
     if (last < text.length) parts.add(_plain(text.substring(last)));
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: parts);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: parts,
+    );
   }
 
   Widget _plain(String t) {
@@ -532,7 +871,12 @@ class MessageText extends StatelessWidget {
 
 /// Collapsible card for one tool call and its result.
 class ToolCard extends StatelessWidget {
-  const ToolCard({super.key, required this.call, this.result, this.running = false});
+  const ToolCard({
+    super.key,
+    required this.call,
+    this.result,
+    this.running = false,
+  });
   final ToolCall call;
   final ChatMessage? result;
   final bool running;
@@ -569,9 +913,16 @@ class ToolCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final isErr = result?.isError ?? false;
     final icon = running || result == null
-        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-        : Icon(isErr ? Icons.error_outline : Icons.check_circle_outline,
-            size: 18, color: isErr ? scheme.error : scheme.primary);
+        ? const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Icon(
+            isErr ? Icons.error_outline : Icons.check_circle_outline,
+            size: 18,
+            color: isErr ? scheme.error : scheme.primary,
+          );
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 3),
       child: Theme(
@@ -579,30 +930,43 @@ class ToolCard extends StatelessWidget {
         child: ExpansionTile(
           dense: true,
           leading: icon,
-          title: Text(s.toolTitle(call.name), style: const TextStyle(fontSize: 14)),
+          title: Text(
+            s.toolTitle(call.name),
+            style: const TextStyle(fontSize: 14),
+          ),
           subtitle: _summary.isEmpty
               ? null
-              : Text(_summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+              : Text(
+                  _summary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12),
+                ),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           expandedCrossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(s.args, style: Theme.of(context).textTheme.labelSmall),
             CodeView(
-                code: const JsonEncoder.withIndent('  ').convert(_shortArgs(call.args)),
-                language: 'json',
-                maxLines: 40),
+              code: const JsonEncoder.withIndent('  ')
+                  .convert(_shortArgs(call.args)),
+              language: 'json',
+              maxLines: 40,
+            ),
             if (result != null) ...[
               const SizedBox(height: 8),
-              Row(children: [
-                Text(s.result, style: Theme.of(context).textTheme.labelSmall),
-                const Spacer(),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.copy, size: 16),
-                  tooltip: s.copy,
-                  onPressed: () => Clipboard.setData(ClipboardData(text: result!.text)),
-                ),
-              ]),
+              Row(
+                children: [
+                  Text(s.result, style: Theme.of(context).textTheme.labelSmall),
+                  const Spacer(),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.copy, size: 16),
+                    tooltip: s.copy,
+                    onPressed: () =>
+                        Clipboard.setData(ClipboardData(text: result!.text)),
+                  ),
+                ],
+              ),
               CodeView(code: result!.text, maxLines: 40),
             ],
           ],

@@ -35,14 +35,14 @@ class RepoInfo {
   RepoRef get ref => RepoRef(owner, name, defaultBranch);
 
   factory RepoInfo.fromJson(Map<String, dynamic> j) => RepoInfo(
-        owner: (j['owner'] as Map)['login'] as String,
-        name: j['name'] as String,
-        defaultBranch: (j['default_branch'] as String?) ?? 'main',
-        description: j['description'] as String?,
-        isPrivate: (j['private'] as bool?) ?? false,
-        language: j['language'] as String?,
-        updatedAt: DateTime.tryParse((j['updated_at'] as String?) ?? ''),
-      );
+    owner: (j['owner'] as Map)['login'] as String,
+    name: j['name'] as String,
+    defaultBranch: (j['default_branch'] as String?) ?? 'main',
+    description: j['description'] as String?,
+    isPrivate: (j['private'] as bool?) ?? false,
+    language: j['language'] as String?,
+    updatedAt: DateTime.tryParse((j['updated_at'] as String?) ?? ''),
+  );
 }
 
 class TreeEntry {
@@ -112,20 +112,20 @@ class PullRequestInfo {
   bool get isOpen => state == 'open';
 
   factory PullRequestInfo.fromJson(Map<String, dynamic> j) => PullRequestInfo(
-        number: j['number'] as int,
-        title: (j['title'] as String?) ?? '',
-        body: (j['body'] as String?) ?? '',
-        state: j['state'] as String,
-        merged: (j['merged'] as bool?) ?? (j['merged_at'] != null),
-        draft: (j['draft'] as bool?) ?? false,
-        headRef: (j['head'] as Map)['ref'] as String,
-        headSha: (j['head'] as Map)['sha'] as String,
-        baseRef: (j['base'] as Map)['ref'] as String,
-        url: j['html_url'] as String,
-        mergeCommitSha: j['merge_commit_sha'] as String?,
-        mergeable: j['mergeable'] as bool?,
-        author: (j['user'] as Map?)?['login'] as String?,
-      );
+    number: j['number'] as int,
+    title: (j['title'] as String?) ?? '',
+    body: (j['body'] as String?) ?? '',
+    state: j['state'] as String,
+    merged: (j['merged'] as bool?) ?? (j['merged_at'] != null),
+    draft: (j['draft'] as bool?) ?? false,
+    headRef: (j['head'] as Map)['ref'] as String,
+    headSha: (j['head'] as Map)['sha'] as String,
+    baseRef: (j['base'] as Map)['ref'] as String,
+    url: j['html_url'] as String,
+    mergeCommitSha: j['merge_commit_sha'] as String?,
+    mergeable: j['mergeable'] as bool?,
+    author: (j['user'] as Map?)?['login'] as String?,
+  );
 }
 
 class WorkflowInfo {
@@ -164,16 +164,16 @@ class WorkflowRunInfo {
       isCompleted && (conclusion == 'failure' || conclusion == 'timed_out');
 
   factory WorkflowRunInfo.fromJson(Map<String, dynamic> j) => WorkflowRunInfo(
-        id: j['id'] as int,
-        name: (j['name'] as String?) ?? (j['display_title'] as String?) ?? 'run',
-        status: (j['status'] as String?) ?? 'queued',
-        conclusion: j['conclusion'] as String?,
-        branch: (j['head_branch'] as String?) ?? '',
-        event: (j['event'] as String?) ?? '',
-        url: (j['html_url'] as String?) ?? '',
-        createdAt: DateTime.tryParse((j['created_at'] as String?) ?? ''),
-        runNumber: j['run_number'] as int?,
-      );
+    id: j['id'] as int,
+    name: (j['name'] as String?) ?? (j['display_title'] as String?) ?? 'run',
+    status: (j['status'] as String?) ?? 'queued',
+    conclusion: j['conclusion'] as String?,
+    branch: (j['head_branch'] as String?) ?? '',
+    event: (j['event'] as String?) ?? '',
+    url: (j['html_url'] as String?) ?? '',
+    createdAt: DateTime.tryParse((j['created_at'] as String?) ?? ''),
+    runNumber: j['run_number'] as int?,
+  );
 }
 
 class JobStep {

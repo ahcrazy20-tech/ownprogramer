@@ -36,7 +36,11 @@ class RouterStore implements RouterSnapshot {
     return (0, 0);
   }
 
-  Future<void> recordResult(String modelId, TaskTier tier, {required bool success}) {
+  Future<void> recordResult(
+    String modelId,
+    TaskTier tier, {
+    required bool success,
+  }) {
     final m = _load(_kStats);
     final (s, f) = record(modelId, tier);
     m['$modelId|${tier.name}'] = success ? [s + 1, f] : [s, f + 1];

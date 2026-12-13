@@ -39,7 +39,10 @@ class OpenAICompatibleProvider implements LlmProvider {
 
   @visibleForTesting
   Map<String, dynamic> buildBody(
-      String systemPrompt, List<ChatMessage> messages, List<ToolSpec> tools) {
+    String systemPrompt,
+    List<ChatMessage> messages,
+    List<ToolSpec> tools,
+  ) {
     final msgs = <Map<String, dynamic>>[
       {'role': 'system', 'content': systemPrompt},
     ];
@@ -50,18 +53,38 @@ class OpenAICompatibleProvider implements LlmProvider {
           if (_mistral && msgs.last['role'] == 'tool') {
             msgs.add({'role': 'assistant', 'content': 'Done.'});
           }
-          msgs.add({'role': 'user', 'content': m.text});
+          msgs.add({
+            'role': 'user',
+            'content': m.images.isEmpty
+                ? m.text
+                : [
+                    {
+                      'type': 'text',
+                      'text': m.text.isEmpty ? '(see image)' : m.text,
+                    },
+                    for (final img in m.images)
+                      {
+                        'type': 'image_url',
+                        'image_url': {'url': 'data:image/jpeg;base64,$img'},
+                      },
+                  ],
+          });
         case ChatRole.assistant:
           msgs.add({
             'role': 'assistant',
             'content': m.text.isEmpty ? null : m.text,
             if (m.toolCalls.isNotEmpty)
               'tool_calls': m.toolCalls
-                  .map((c) => {
-                        'id': tid(c.id),
-                        'type': 'function',
-                        'function': {'name': c.name, 'arguments': jsonEncode(c.args)},
-                      })
+                  .map(
+                    (c) => {
+                      'id': tid(c.id),
+                      'type': 'function',
+                      'function': {
+                        'name': c.name,
+                        'arguments': jsonEncode(c.args),
+                      },
+                    },
+                  )
                   .toList(),
           });
         case ChatRole.note:
@@ -82,14 +105,16 @@ class OpenAICompatibleProvider implements LlmProvider {
       'temperature': 0.2,
       if (tools.isNotEmpty)
         'tools': tools
-            .map((t) => {
-                  'type': 'function',
-                  'function': {
-                    'name': t.name,
-                    'description': t.description,
-                    'parameters': t.parameters,
-                  }
-                })
+            .map(
+              (t) => {
+                'type': 'function',
+                'function': {
+                  'name': t.name,
+                  'description': t.description,
+                  'parameters': t.parameters,
+                },
+              },
+            )
             .toList(),
     };
   }
@@ -128,8 +153,10 @@ class OpenAICompatibleProvider implements LlmProvider {
       if (j is! Map) continue;
       final u = j['usage'];
       if (u is Map) {
-        usage = LlmUsage((u['prompt_tokens'] as int?) ?? 0,
-            (u['completion_tokens'] as int?) ?? 0);
+        usage = LlmUsage(
+          (u['prompt_tokens'] as int?) ?? 0,
+          (u['completion_tokens'] as int?) ?? 0,
+        );
       }
       final choices = j['choices'];
       if (choices is! List || choices.isEmpty) continue;
@@ -156,11 +183,13 @@ class OpenAICompatibleProvider implements LlmProvider {
     for (final k in keys) {
       final p = pending[k]!;
       if (p.name.isEmpty) continue;
-      yield ToolCallChunk(ToolCall(
-        id: p.id ?? 'call_$k',
-        name: p.name,
-        args: parseToolArgs(p.args.toString()),
-      ));
+      yield ToolCallChunk(
+        ToolCall(
+          id: p.id ?? 'call_$k',
+          name: p.name,
+          args: parseToolArgs(p.args.toString()),
+        ),
+      );
     }
     if (usage != null) yield UsageChunk(usage);
   }

@@ -23,20 +23,30 @@ final modelCatalogProvider = Provider<ModelCatalog>((ref) => ModelCatalog());
 final keepAliveProvider = Provider<KeepAlive>((ref) => KeepAlive());
 final notifierProvider = Provider<AppNotifier>((ref) => AppNotifier());
 
-final notesStoreProvider =
-    Provider<PrefsNotesStore>((ref) => PrefsNotesStore(ref.watch(prefsProvider)));
-final chatStoreProvider =
-    Provider<ChatStore>((ref) => ChatStore(ref.watch(prefsProvider)));
-final usageStoreProvider =
-    Provider<UsageStore>((ref) => UsageStore(ref.watch(prefsProvider)));
-final routerStoreProvider =
-    Provider<RouterStore>((ref) => RouterStore(ref.watch(prefsProvider)));
-final recentReposProvider =
-    Provider<RecentReposStore>((ref) => RecentReposStore(ref.watch(prefsProvider)));
+final notesStoreProvider = Provider<PrefsNotesStore>(
+  (ref) => PrefsNotesStore(ref.watch(prefsProvider)),
+);
+final repoMapStoreProvider = Provider<RepoMapStore>(
+  (ref) => RepoMapStore(ref.watch(prefsProvider)),
+);
+final chatStoreProvider = Provider<ChatStore>(
+  (ref) => ChatStore(ref.watch(prefsProvider)),
+);
+final usageStoreProvider = Provider<UsageStore>(
+  (ref) => UsageStore(ref.watch(prefsProvider)),
+);
+final routerStoreProvider = Provider<RouterStore>(
+  (ref) => RouterStore(ref.watch(prefsProvider)),
+);
+final recentReposProvider = Provider<RecentReposStore>(
+  (ref) => RecentReposStore(ref.watch(prefsProvider)),
+);
 
 final updateServiceProvider = Provider<UpdateService>((ref) => UpdateService());
 
-final packageInfoProvider = FutureProvider<PackageInfo>((ref) => PackageInfo.fromPlatform());
+final packageInfoProvider = FutureProvider<PackageInfo>(
+  (ref) => PackageInfo.fromPlatform(),
+);
 
 /// GitHub token state: null = signed out.
 class AuthNotifier extends AsyncNotifier<String?> {
@@ -58,7 +68,9 @@ class AuthNotifier extends AsyncNotifier<String?> {
   }
 }
 
-final authProvider = AsyncNotifierProvider<AuthNotifier, String?>(AuthNotifier.new);
+final authProvider = AsyncNotifierProvider<AuthNotifier, String?>(
+  AuthNotifier.new,
+);
 
 final githubProvider = Provider<GitHubService?>((ref) {
   final token = ref.watch(authProvider).value;
@@ -79,25 +91,38 @@ final reposProvider = FutureProvider<List<RepoInfo>>((ref) async {
 
 /// Builds an [LlmProvider] for a model config, or throws when no key is saved.
 Future<LlmProvider> buildLlmProvider(
-    ModelConfig m, SecureStore store, {Dio? dio}) async {
+  ModelConfig m,
+  SecureStore store, {
+  Dio? dio,
+}) async {
   final key = await store.aiKey(m.keyRef);
   if (key == null || key.isEmpty) {
-    throw LlmAuthException('No API key saved for "${m.label}". Add it in Settings.');
+    throw LlmAuthException(
+      'No API key saved for "${m.label}". Add it in Settings.',
+    );
   }
   switch (m.kind) {
     case ProviderKind.gemini:
       return GeminiProvider(
-          apiKey: key, model: m.model, label: m.label, id: m.id, dio: dio);
+        apiKey: key,
+        model: m.model,
+        label: m.label,
+        id: m.id,
+        dio: dio,
+      );
     case ProviderKind.openai:
       if (m.baseUrl.isEmpty || m.model.isEmpty) {
-        throw LlmException('"${m.label}" needs a base URL and model name in Settings.');
+        throw LlmException(
+          '"${m.label}" needs a base URL and model name in Settings.',
+        );
       }
       return OpenAICompatibleProvider(
-          baseUrl: m.baseUrl,
-          apiKey: key,
-          model: m.model,
-          label: m.label,
-          id: m.id,
-          dio: dio);
+        baseUrl: m.baseUrl,
+        apiKey: key,
+        model: m.model,
+        label: m.label,
+        id: m.id,
+        dio: dio,
+      );
   }
 }

@@ -45,7 +45,9 @@ class ModelCatalog {
       if (code == 401 || code == 403) {
         throw LlmAuthException('The API key was rejected ($code).');
       }
-      throw LlmException('Could not fetch models: ${e.message ?? 'HTTP $code'}');
+      throw LlmException(
+        'Could not fetch models: ${e.message ?? 'HTTP $code'}',
+      );
     }
   }
 
@@ -64,13 +66,15 @@ class ModelCatalog {
         final methods = (mm['supportedGenerationMethods'] as List?) ?? [];
         if (!methods.contains('generateContent')) continue;
         final id = (mm['name'] as String).replaceFirst('models/', '');
-        out.add(RemoteModel(
-          id: id,
-          name: (mm['displayName'] as String?) ?? id,
-          inputLimit: mm['inputTokenLimit'] as int?,
-          outputLimit: mm['outputTokenLimit'] as int?,
-          supportsTools: true,
-        ));
+        out.add(
+          RemoteModel(
+            id: id,
+            name: (mm['displayName'] as String?) ?? id,
+            inputLimit: mm['inputTokenLimit'] as int?,
+            outputLimit: mm['outputTokenLimit'] as int?,
+            supportsTools: true,
+          ),
+        );
       }
       token = j['nextPageToken'] as String?;
     } while (token != null && token.isNotEmpty && out.length < 400);
@@ -80,8 +84,10 @@ class ModelCatalog {
 
   Future<List<RemoteModel>> _openAi(ModelConfig cfg, String key) async {
     final base = _trimSlash(cfg.baseUrl);
-    final res = await _dio.get<dynamic>('$base/models',
-        options: Options(headers: {'Authorization': 'Bearer $key'}));
+    final res = await _dio.get<dynamic>(
+      '$base/models',
+      options: Options(headers: {'Authorization': 'Bearer $key'}),
+    );
     final data = (res.data as Map)['data'] as List? ?? [];
     final out = <RemoteModel>[];
     for (final m in data) {
@@ -95,17 +101,22 @@ class ModelCatalog {
       final sp = mm['supported_parameters'];
       if (sp is List) tools = sp.contains('tools'); // OpenRouter
       if (caps is Map && caps['completion_chat'] == false) continue;
-      final ctx = mm['context_length'] ?? mm['max_context_length'] ?? mm['context_window'];
+      final ctx =
+          mm['context_length'] ??
+          mm['max_context_length'] ??
+          mm['context_window'];
       final top = mm['top_provider'];
-      out.add(RemoteModel(
-        id: id,
-        name: (mm['name'] as String?) ?? id,
-        inputLimit: ctx is num ? ctx.toInt() : null,
-        outputLimit: top is Map && top['max_completion_tokens'] is num
-            ? (top['max_completion_tokens'] as num).toInt()
-            : null,
-        supportsTools: tools,
-      ));
+      out.add(
+        RemoteModel(
+          id: id,
+          name: (mm['name'] as String?) ?? id,
+          inputLimit: ctx is num ? ctx.toInt() : null,
+          outputLimit: top is Map && top['max_completion_tokens'] is num
+              ? (top['max_completion_tokens'] as num).toInt()
+              : null,
+          supportsTools: tools,
+        ),
+      );
     }
     out.sort((a, b) => a.id.compareTo(b.id));
     return out;
@@ -116,8 +127,10 @@ class ModelCatalog {
     if (!cfg.baseUrl.contains('openrouter.ai')) return null;
     try {
       final base = _trimSlash(cfg.baseUrl);
-      final res = await _dio.get<dynamic>('$base/key',
-          options: Options(headers: {'Authorization': 'Bearer $key'}));
+      final res = await _dio.get<dynamic>(
+        '$base/key',
+        options: Options(headers: {'Authorization': 'Bearer $key'}),
+      );
       final d = (res.data as Map)['data'] as Map;
       final usage = d['usage'];
       final limit = d['limit'];

@@ -28,8 +28,10 @@ Future<Never> throwLlmError(Response<ResponseBody> res, String provider) async {
   if (msg.length > 300) msg = msg.substring(0, 300);
   final retry = int.tryParse(res.headers.value('retry-after') ?? '');
   if (status == 429 || msg.toLowerCase().contains('quota')) {
-    throw QuotaException('$provider: quota or rate limit reached. $msg',
-        retryAfter: retry == null ? null : Duration(seconds: retry));
+    throw QuotaException(
+      '$provider: quota or rate limit reached. $msg',
+      retryAfter: retry == null ? null : Duration(seconds: retry),
+    );
   }
   if (status == 401 || status == 403) {
     throw LlmAuthException('$provider: API key rejected. $msg');

@@ -15,8 +15,12 @@ class DiffResult {
 }
 
 DiffResult lineDiff(String? oldText, String? newText) {
-  final a = oldText == null || oldText.isEmpty ? <String>[] : oldText.split('\n');
-  final b = newText == null || newText.isEmpty ? <String>[] : newText.split('\n');
+  final a = oldText == null || oldText.isEmpty
+      ? <String>[]
+      : oldText.split('\n');
+  final b = newText == null || newText.isEmpty
+      ? <String>[]
+      : newText.split('\n');
   // Guard against quadratic blow-up on huge files.
   if (a.length * b.length > 4000000) {
     final lines = <DiffLine>[
