@@ -1,0 +1,38 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+
+import '../../core/errors.dart';
+
+/// Reads a (possibly streamed) error response and maps it to an LlmException.
+Future<Never> throwLlmError(Response<ResponseBody> res, String provider) async {
+  final status = res.statusCode ?? 0;
+  var body = '';
+  try {
+    final bytes = <int>[];
+    await for (final c in res.data!.stream) {
+      bytes.addAll(c);
+    }
+    body = utf8.decode(bytes, allowMalformed: true);
+  } catch (_) {}
+  var msg = body;
+  try {
+    final j = jsonDecode(body);
+    final e = j is List ? j.first : j;
+    if (e is Map && e['error'] is Map && e['error']['message'] != null) {
+      msg = e['error']['message'].toString();
+    } else if (e is Map && e['error'] is String) {
+      msg = e['error'] as String;
+    }
+  } catch (_) {}
+  if (msg.length > 300) msg = msg.substring(0, 300);
+  final retry = int.tryParse(res.headers.value('retry-after') ?? '');
+  if (status == 429 || msg.toLowerCase().contains('quota')) {
+    throw QuotaException('$provider: quota or rate limit reached. $msg',
+        retryAfter: retry == null ? null : Duration(seconds: retry));
+  }
+  if (status == 401 || status == 403) {
+    throw LlmAuthException('$provider: API key rejected. $msg');
+  }
+  throw LlmException('$provider: HTTP $status $msg', statusCode: status);
+}

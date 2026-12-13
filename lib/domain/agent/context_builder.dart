@@ -1,0 +1,68 @@
+import '../entities.dart';
+
+/// Builds the system prompt: rules + repo notes + a compact file tree.
+/// The whole repo is never sent; the model reads files on demand.
+class ContextBuilder {
+  static const _ignoredDirs = {
+    '.git', 'node_modules', 'build', '.dart_tool', '.gradle', 'dist',
+    '.idea', '__pycache__', 'venv', '.venv', 'Pods', 'target', 'coverage',
+  };
+
+  /// Renders an indented tree limited to [maxEntries] lines and [maxDepth] levels.
+  static String renderTree(List<TreeEntry> entries,
+      {int maxEntries = 200, int maxDepth = 4}) {
+    final filtered = entries.where((e) {
+      final parts = e.path.split('/');
+      if (parts.any(_ignoredDirs.contains)) return false;
+      return parts.length <= maxDepth;
+    }).toList();
+    // Shallow entries first so the cap never hides top-level folders.
+    int depthOf(TreeEntry e) => '/'.allMatches(e.path).length;
+    filtered.sort((a, b) {
+      final d = depthOf(a).compareTo(depthOf(b));
+      if (d != 0) return d;
+      if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
+      return a.path.compareTo(b.path);
+    });
+    final kept = filtered.take(maxEntries).toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    final lines = <String>[
+      for (final e in kept)
+        '${'  ' * depthOf(e)}${e.name}${e.isDir ? '/' : ''}',
+      if (filtered.length > maxEntries)
+        '... (${filtered.length - maxEntries} more entries; use list_files)',
+    ];
+    return lines.isEmpty ? '(empty repository)' : lines.join('\n');
+  }
+
+  static String systemPrompt({
+    required RepoRef repo,
+    required String tree,
+    required String notes,
+    required String languageName,
+    String? workingBranch,
+    int maxToolCalls = 15,
+  }) {
+    return '''
+You are the WORKER agent of RepoPilot, an assistant that edits the GitHub repository ${repo.fullName} from a phone.
+Default branch: ${repo.defaultBranch}. ${workingBranch == null ? 'No working branch yet.' : 'Working branch: $workingBranch.'}
+
+Rules:
+- Reply in $languageName unless the user writes in another language.
+- Start every task with a SHORT numbered plan (2-6 lines) before calling write tools.
+- NEVER commit to ${repo.defaultBranch}. First call create_branch (ai/<short-task-name>), then write, then open_pull_request.
+- Send complete file contents when writing. Commit all related files in ONE create_or_update_files call.
+- Never write secrets, tokens or keys into files. Use environment variables or GitHub secrets.
+- Read only the files you need; large files are truncated. You cannot see the whole repo, only the tree below.
+- After pushing changes that affect CI, you may run a workflow and check it with get_run_status (use wait_seconds). If it fails, read get_run_logs, fix, and retry. Stop after 3 failed attempts and report.
+- You have at most $maxToolCalls tool calls per user message. Be efficient.
+- When done, summarise what changed in 2-4 lines and give the PR number.
+
+Repo notes (saved by the user/assistant):
+${notes.trim().isEmpty ? '(none)' : notes.trim()}
+
+File tree:
+$tree
+''';
+  }
+}

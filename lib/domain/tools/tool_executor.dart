@@ -1,0 +1,368 @@
+import 'dart:async';
+
+import '../../core/errors.dart';
+import '../../core/secret_scanner.dart';
+import '../../data/github/github_service.dart';
+import '../agent/approval.dart';
+import '../chat.dart';
+import '../entities.dart';
+import 'tool_defs.dart';
+
+/// Mutable per-conversation state shared by tool calls.
+class SessionState {
+  String? workingBranch;
+  int? openPrNumber;
+  int failedRunObservations = 0;
+}
+
+abstract class NotesStore {
+  Future<String> read(String repoFullName);
+  Future<void> append(String repoFullName, String note);
+}
+
+class ToolResult {
+  const ToolResult(this.content, {this.isError = false});
+  final String content;
+  final bool isError;
+}
+
+/// Executes worker tool calls against GitHub, enforcing the safety rules:
+/// writes only to ai/* branches, user approval, secret scanning.
+class ToolExecutor {
+  ToolExecutor({
+    required this.github,
+    required this.repo,
+    required this.state,
+    required this.notes,
+    this.maxAutoFixAttempts = 3,
+    this.maxFileChars = 20000,
+    this.maxListEntries = 150,
+    this.pollInterval = const Duration(seconds: 4),
+  });
+
+  final GitHubService github;
+  final RepoRef repo;
+  final SessionState state;
+  final NotesStore notes;
+  final int maxAutoFixAttempts;
+  final int maxFileChars;
+  final int maxListEntries;
+  final Duration pollInterval;
+
+  static final _branchSlug = RegExp(r'[^a-z0-9\-]+');
+
+  Future<ToolResult> execute(ToolCall call, ApprovalHandler approve) async {
+    if (call.args.containsKey('_parse_error')) {
+      return const ToolResult(
+          'Tool arguments were not valid JSON. Retry with a valid JSON object.',
+          isError: true);
+    }
+    try {
+      switch (call.name) {
+        case ToolNames.listFiles:
+          return await _listFiles(call.args);
+        case ToolNames.readFile:
+          return await _readFile(call.args);
+        case ToolNames.searchCode:
+          return await _search(call.args);
+        case ToolNames.createOrUpdateFiles:
+          return await _writeFiles(call.args, approve);
+        case ToolNames.deleteFile:
+          return await _deleteFile(call.args, approve);
+        case ToolNames.createBranch:
+          return await _createBranch(call.args);
+        case ToolNames.openPullRequest:
+          return await _openPr(call.args);
+        case ToolNames.listWorkflows:
+          return await _listWorkflows();
+        case ToolNames.runWorkflow:
+          return await _runWorkflow(call.args);
+        case ToolNames.getRunStatus:
+          return await _runStatus(call.args);
+        case ToolNames.getRunLogs:
+          return await _runLogs(call.args);
+        case ToolNames.remember:
+          return await _remember(call.args);
+        default:
+          return ToolResult('Unknown tool "${call.name}".', isError: true);
+      }
+    } on _BadArgs catch (e) {
+      return ToolResult('Bad arguments: ${e.message}', isError: true);
+    } on AppException catch (e) {
+      return ToolResult(e.message, isError: true);
+    }
+  }
+
+  // ------------------------------------------------------------- arg helpers
+
+  String _reqStr(Map<String, dynamic> a, String key) {
+    final v = a[key];
+    if (v is String && v.trim().isNotEmpty) return v;
+    throw _BadArgs('"$key" is required and must be a non-empty string.');
+  }
+
+  int _reqInt(Map<String, dynamic> a, String key) {
+    final v = a[key];
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String && int.tryParse(v) != null) return int.parse(v);
+    throw _BadArgs('"$key" is required and must be an integer.');
+  }
+
+  String get _ref => state.workingBranch ?? repo.defaultBranch;
+
+  // -------------------------------------------------------------------- read
+
+  Future<ToolResult> _listFiles(Map<String, dynamic> a) async {
+    final path = (a['path'] as String?) ?? '';
+    final entries = await github.listDirectory(repo, path, ref: _ref);
+    final shown = entries.take(maxListEntries).map((e) => e.isDir ? '${e.path}/' : e.path);
+    final extra = entries.length > maxListEntries
+        ? '\n... ${entries.length - maxListEntries} more entries'
+        : '';
+    return ToolResult(entries.isEmpty ? '(empty directory)' : shown.join('\n') + extra);
+  }
+
+  Future<ToolResult> _readFile(Map<String, dynamic> a) async {
+    final path = _reqStr(a, 'path');
+    final f = await github.readFile(repo, path, ref: _ref, maxChars: maxFileChars);
+    return ToolResult(f.truncated
+        ? '${f.text}\n\n[truncated at $maxFileChars characters]'
+        : f.text);
+  }
+
+  Future<ToolResult> _search(Map<String, dynamic> a) async {
+    final q = _reqStr(a, 'query');
+    var results = <Map<String, String>>[];
+    try {
+      results = await github.searchCode(repo, q);
+    } on RateLimitException {
+      rethrow;
+    } on GitHubException {
+      // Fall through to the local scan below.
+    }
+    if (results.isNotEmpty) {
+      return ToolResult(results
+          .map((r) => '${r['path']}\n${(r['snippet'] ?? '').trim()}')
+          .join('\n\n'));
+    }
+    // Code search only indexes the default branch and may lag: scan a few files.
+    final tree = await github.getTree(repo, ref: _ref);
+    final candidates = tree
+        .where((e) =>
+            !e.isDir && (e.size ?? 0) < 100000 && _looksTextual(e.path))
+        .take(60)
+        .toList();
+    final hits = <String>[];
+    final needle = q.toLowerCase();
+    for (final c in candidates) {
+      if (hits.length >= 15) break;
+      final f = await github.readFileOrNull(repo, c.path, ref: _ref, maxChars: 100000)
+          .catchError((_) => null);
+      if (f == null) continue;
+      final lines = f.text.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].toLowerCase().contains(needle)) {
+          hits.add('${c.path}:${i + 1}: ${lines[i].trim()}');
+          if (hits.length >= 15) break;
+        }
+      }
+    }
+    return ToolResult(hits.isEmpty ? 'No matches for "$q".' : hits.join('\n'));
+  }
+
+  static bool _looksTextual(String p) => !RegExp(
+          r'\.(png|jpe?g|gif|webp|ico|pdf|zip|jar|apk|aab|keystore|jks|ttf|otf|woff2?|mp[34]|lock)$',
+          caseSensitive: false)
+      .hasMatch(p);
+
+  // ------------------------------------------------------------------- write
+
+  Future<ToolResult> _createBranch(Map<String, dynamic> a) async {
+    var slug = _reqStr(a, 'name')
+        .toLowerCase()
+        .replaceFirst(RegExp(r'^ai/'), '')
+        .replaceAll(' ', '-')
+        .replaceAll(_branchSlug, '-')
+        .replaceAll(RegExp(r'-{2,}'), '-')
+        .replaceAll(RegExp(r'^-|-$'), '');
+    if (slug.isEmpty) slug = 'task';
+    if (slug.length > 40) slug = slug.substring(0, 40);
+    var name = 'ai/$slug';
+    var i = 2;
+    while (await github.branchExists(repo, name)) {
+      name = 'ai/$slug-${i++}';
+    }
+    await github.createBranch(repo, name);
+    state.workingBranch = name;
+    return ToolResult('Created branch "$name" from ${repo.defaultBranch}. '
+        'All writes now go to this branch.');
+  }
+
+  String _checkedBranch() {
+    final b = state.workingBranch;
+    if (b == null) {
+      throw GitHubException('No working branch yet. Call create_branch first.');
+    }
+    if (b == repo.defaultBranch) throw ProtectedBranchException(b);
+    return b;
+  }
+
+  Future<ToolResult> _writeFiles(
+      Map<String, dynamic> a, ApprovalHandler approve) async {
+    final branch = _checkedBranch();
+    final raw = a['files'];
+    if (raw is! List || raw.isEmpty) {
+      throw _BadArgs('"files" must be a non-empty array of {path, content}.');
+    }
+    final message = (a['commit_message'] as String?)?.trim().isNotEmpty == true
+        ? (a['commit_message'] as String).trim()
+        : 'Update files';
+    final changes = <FileChange>[];
+    final findings = <SecretFinding>[];
+    for (final item in raw) {
+      if (item is! Map || item['path'] is! String || item['content'] is! String) {
+        throw _BadArgs('Each file needs string "path" and "content".');
+      }
+      final path = _normalize(item['path'] as String);
+      final content = item['content'] as String;
+      findings.addAll(SecretScanner.scan(path, content));
+      final old = await github.readFileOrNull(repo, path,
+          ref: branch, maxChars: 2000000);
+      changes.add(FileChange(path: path, oldText: old?.text, newText: content));
+    }
+    if (findings.isNotEmpty) {
+      return ToolResult(
+          'Blocked: possible secrets detected (${findings.join(', ')}). '
+          'Remove the credentials (use env vars or GitHub secrets) and try again.',
+          isError: true);
+    }
+    final unchanged = changes.where((c) => c.oldText == c.newText).length;
+    if (unchanged == changes.length) {
+      return const ToolResult('No changes: files already have this content.');
+    }
+    final request = ApprovalRequest(
+        branch: branch, commitMessage: message, changes: changes);
+    if (!await approve(request)) {
+      return const ToolResult('The user rejected this change. Do not retry the same change; ask what to adjust.',
+          isError: true);
+    }
+    final sha = await github.commitFiles(
+        repo, branch, changes.map((c) => FileWrite(c.path, c.newText)).toList(), message);
+    return ToolResult('Committed ${changes.length} file(s) to $branch (${sha.substring(0, 7)}).');
+  }
+
+  Future<ToolResult> _deleteFile(
+      Map<String, dynamic> a, ApprovalHandler approve) async {
+    final branch = _checkedBranch();
+    final path = _normalize(_reqStr(a, 'path'));
+    final old = await github.readFileOrNull(repo, path, ref: branch, maxChars: 2000000);
+    if (old == null) return ToolResult('File "$path" does not exist.', isError: true);
+    final message = (a['commit_message'] as String?)?.trim().isNotEmpty == true
+        ? (a['commit_message'] as String).trim()
+        : 'Delete $path';
+    final request = ApprovalRequest(
+        branch: branch,
+        commitMessage: message,
+        changes: [FileChange(path: path, oldText: old.text, newText: null)]);
+    if (!await approve(request)) {
+      return const ToolResult('The user rejected the deletion.', isError: true);
+    }
+    final sha = await github.commitFiles(repo, branch, [FileWrite(path, null)], message);
+    return ToolResult('Deleted $path on $branch (${sha.substring(0, 7)}).');
+  }
+
+  Future<ToolResult> _openPr(Map<String, dynamic> a) async {
+    final branch = _checkedBranch();
+    final title = _reqStr(a, 'title');
+    final body = (a['body'] as String?) ?? '';
+    if (await github.aheadBy(repo, branch) == 0) {
+      return const ToolResult('The branch has no commits yet; commit changes first.',
+          isError: true);
+    }
+    final pr = await github.openPullRequest(repo, title: title, body: body, head: branch);
+    state.openPrNumber = pr.number;
+    return ToolResult('Opened PR #${pr.number}: ${pr.url}');
+  }
+
+  String _normalize(String path) {
+    final p = path.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+    if (p.isEmpty || p.split('/').contains('..') || p.startsWith('.git/')) {
+      throw _BadArgs('Invalid path "$path".');
+    }
+    return p;
+  }
+
+  // ----------------------------------------------------------------- actions
+
+  Future<ToolResult> _listWorkflows() async {
+    final wfs = await github.listWorkflows(repo);
+    if (wfs.isEmpty) return const ToolResult('No workflows found.');
+    return ToolResult(wfs.map((w) => '${w.fileName} - ${w.name} (${w.state})').join('\n'));
+  }
+
+  Future<ToolResult> _runWorkflow(Map<String, dynamic> a) async {
+    final wf = _reqStr(a, 'workflow');
+    final ref = (a['ref'] as String?)?.trim().isNotEmpty == true
+        ? a['ref'] as String
+        : _ref;
+    final inputs = a['inputs'] is Map
+        ? Map<String, dynamic>.from(a['inputs'] as Map)
+        : <String, dynamic>{};
+    final started = DateTime.now().toUtc().subtract(const Duration(seconds: 5));
+    await github.dispatchWorkflow(repo, wf, ref, inputs);
+    for (var i = 0; i < 6; i++) {
+      await Future<void>.delayed(pollInterval);
+      final runs = await github.listRuns(repo,
+          branch: ref, event: 'workflow_dispatch', perPage: 5);
+      final fresh = runs.where(
+          (r) => r.createdAt != null && r.createdAt!.isAfter(started));
+      if (fresh.isNotEmpty) {
+        final r = fresh.first;
+        return ToolResult('Triggered "$wf" on $ref. run_id=${r.id} status=${r.status}');
+      }
+    }
+    return ToolResult('Triggered "$wf" on $ref, but the run id is not visible yet. '
+        'Use list runs later.');
+  }
+
+  Future<ToolResult> _runStatus(Map<String, dynamic> a) async {
+    final id = _reqInt(a, 'run_id');
+    final wait = ((a['wait_seconds'] as num?)?.toInt() ?? 0).clamp(0, 60);
+    final deadline = DateTime.now().add(Duration(seconds: wait));
+    var run = await github.getRun(repo, id);
+    while (!run.isCompleted && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(pollInterval);
+      run = await github.getRun(repo, id);
+    }
+    var note = '';
+    if (run.isFailure) {
+      state.failedRunObservations++;
+      if (state.failedRunObservations > maxAutoFixAttempts) {
+        note = '\nAUTO-FIX LIMIT REACHED ($maxAutoFixAttempts attempts). '
+            'Stop retrying and report what is failing to the user.';
+      } else {
+        note = '\nAuto-fix attempt ${state.failedRunObservations}/$maxAutoFixAttempts: '
+            'read the logs with get_run_logs, fix, commit, and re-run.';
+      }
+    }
+    return ToolResult('run ${run.id} "${run.name}": status=${run.status} '
+        'conclusion=${run.conclusion ?? '-'} branch=${run.branch}$note');
+  }
+
+  Future<ToolResult> _runLogs(Map<String, dynamic> a) async {
+    final id = _reqInt(a, 'run_id');
+    return ToolResult(await github.failingLogTail(repo, id));
+  }
+
+  Future<ToolResult> _remember(Map<String, dynamic> a) async {
+    final note = _reqStr(a, 'note');
+    await notes.append(repo.fullName, note);
+    return const ToolResult('Saved to repo notes.');
+  }
+}
+
+class _BadArgs implements Exception {
+  _BadArgs(this.message);
+  final String message;
+}
