@@ -10,6 +10,7 @@ import '../data/llm/openai_compatible_provider.dart';
 import '../data/notify/keep_alive.dart';
 import '../data/notify/notifier.dart';
 import '../data/storage/local_stores.dart';
+import '../data/storage/router_store.dart';
 import '../data/storage/secure_store.dart';
 import '../data/update/update_service.dart';
 import '../domain/entities.dart';
@@ -28,6 +29,8 @@ final chatStoreProvider =
     Provider<ChatStore>((ref) => ChatStore(ref.watch(prefsProvider)));
 final usageStoreProvider =
     Provider<UsageStore>((ref) => UsageStore(ref.watch(prefsProvider)));
+final routerStoreProvider =
+    Provider<RouterStore>((ref) => RouterStore(ref.watch(prefsProvider)));
 final recentReposProvider =
     Provider<RecentReposStore>((ref) => RecentReposStore(ref.watch(prefsProvider)));
 

@@ -1,0 +1,161 @@
+import 'dart:convert';
+
+import '../../core/errors.dart';
+import '../chat.dart';
+import '../llm/llm_provider.dart';
+
+class LeaderUnavailable extends AppException {
+  LeaderUnavailable(super.message);
+}
+
+class LeaderReply {
+  const LeaderReply(this.text, this.providerId, this.label);
+  final String text;
+  final String providerId;
+  final String label;
+}
+
+class ReviewIssue {
+  const ReviewIssue(this.file, this.problem, this.fix);
+  final String file;
+  final String problem;
+  final String fix;
+}
+
+class ReviewVerdict {
+  const ReviewVerdict({required this.approved, required this.summary, this.issues = const []});
+  final bool approved;
+  final String summary;
+  final List<ReviewIssue> issues;
+
+  /// Text sent back to the worker when changes are requested.
+  String feedbackForWorker() {
+    final b = StringBuffer('LEADER REVIEW: changes requested.\n$summary\n');
+    for (final i in issues) {
+      b.writeln('- ${i.file}: ${i.problem}${i.fix.isEmpty ? '' : ' -> ${i.fix}'}');
+    }
+    b.write('Fix these issues on the same branch (same PR), then summarise briefly.');
+    return b.toString();
+  }
+}
+
+/// The strong "leader" model: one request to plan, one to review. It never
+/// calls tools. Tries its providers in order when one is out of quota.
+class Leader {
+  Leader(this.providers, {this.onRequest, this.onFailure, this.onUsage});
+
+  final List<LlmProvider> providers;
+  final void Function(String providerId)? onRequest;
+  final void Function(String providerId, Object error)? onFailure;
+  final void Function(String providerId, LlmUsage usage)? onUsage;
+
+  Future<LeaderReply> ask(String system, String user) async {
+    Object? last;
+    for (final p in providers) {
+      onRequest?.call(p.id);
+      try {
+        final buf = StringBuffer();
+        await for (final c in p.stream(
+          systemPrompt: system,
+          messages: [ChatMessage.user(user)],
+          tools: const [],
+        )) {
+          if (c is TextChunk) buf.write(c.text);
+          if (c is UsageChunk) onUsage?.call(p.id, c.usage);
+        }
+        final text = buf.toString().trim();
+        if (text.isEmpty) throw LlmException('${p.label}: empty answer');
+        return LeaderReply(text, p.id, p.label);
+      } on LlmException catch (e) {
+        last = e;
+        onFailure?.call(p.id, e);
+      }
+    }
+    throw LeaderUnavailable(last == null
+        ? 'No leader model is configured.'
+        : 'All leader models failed: $last');
+  }
+
+  Future<LeaderReply> plan({
+    required String languageName,
+    required String repo,
+    required String tree,
+    required String notes,
+    required String request,
+  }) {
+    final system = '''
+You are the LEAD engineer supervising a faster worker model that edits the GitHub repo $repo through tools.
+Write a SHORT implementation plan (max 220 words, no code):
+1. Goal in one line.
+2. Numbered steps (max 8).
+3. Files likely to read or change.
+4. Pitfalls and acceptance checks the reviewer will use.
+Reply in $languageName.''';
+    final user = 'Repo notes:\n${notes.trim().isEmpty ? '(none)' : notes.trim()}\n\n'
+        'File tree:\n$tree\n\nUser request:\n$request';
+    return ask(system, user);
+  }
+
+  Future<(ReviewVerdict, LeaderReply)> review({
+    required String languageName,
+    required String request,
+    required String plan,
+    required String workerSummary,
+    required String diff,
+  }) async {
+    final system = '''
+You are the LEAD reviewer. A worker model implemented a task; review its diff.
+Answer ONLY with JSON, no prose, no code fences:
+{"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
+Approve when the change is correct, complete and safe. Ask for changes only for real bugs, missing requirements, broken builds, leaked secrets or clear convention violations. At most 5 issues.''';
+    final user = 'User request:\n$request\n\nPlan:\n${plan.isEmpty ? '(none)' : plan}\n\n'
+        'Worker summary:\n$workerSummary\n\nDiff:\n$diff';
+    final reply = await ask(system, user);
+    return (parseVerdict(reply.text), reply);
+  }
+
+  /// Bug-hunting pass used by the optional "debug reviewer" role.
+  Future<(ReviewVerdict, LeaderReply)> debugReview({
+    required String languageName,
+    required String request,
+    required String workerSummary,
+    required String diff,
+  }) async {
+    final system = '''
+You are a DEBUGGING specialist doing a second review after the lead reviewer approved a change.
+Hunt for real bugs only: null-safety errors, async/await misuse, off-by-one, wrong imports or names, broken logic, crashes, security problems, leaked secrets.
+Answer ONLY with JSON, no prose, no code fences:
+{"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
+Ignore style. At most 5 issues.''';
+    final user = 'User request:\n$request\n\nWorker summary:\n$workerSummary\n\nDiff:\n$diff';
+    final reply = await ask(system, user);
+    return (parseVerdict(reply.text), reply);
+  }
+
+  /// Lenient parser: finds the first JSON object; if the model rambled
+  /// without valid JSON the change is approved rather than looping forever.
+  static ReviewVerdict parseVerdict(String raw) {
+    final start = raw.indexOf('{');
+    final end = raw.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        final j = jsonDecode(raw.substring(start, end + 1));
+        if (j is Map) {
+          final v = (j['verdict'] as String?)?.toLowerCase() ?? 'approve';
+          final issues = <ReviewIssue>[
+            for (final i in (j['issues'] as List? ?? []).take(5))
+              if (i is Map)
+                ReviewIssue('${i['file'] ?? ''}', '${i['problem'] ?? ''}', '${i['fix'] ?? ''}'),
+          ];
+          final approved = v != 'changes' || issues.isEmpty;
+          return ReviewVerdict(
+            approved: approved,
+            summary: (j['summary'] as String?) ?? '',
+            issues: issues,
+          );
+        }
+      } catch (_) {}
+    }
+    return ReviewVerdict(approved: true, summary: raw.trim().split('\n').first);
+  }
+}

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-enum ChatRole { user, assistant, tool }
+/// `note` is UI-only (leader plan, review verdicts): never sent to a model.
+enum ChatRole { user, assistant, tool, note }
 
 class ToolCall {
   ToolCall({
@@ -50,6 +51,9 @@ class ChatMessage {
 
   factory ChatMessage.user(String text) =>
       ChatMessage(role: ChatRole.user, text: text);
+
+  factory ChatMessage.note(String text) =>
+      ChatMessage(role: ChatRole.note, text: text);
 
   factory ChatMessage.toolResult(ToolCall call, String content,
           {bool isError = false}) =>

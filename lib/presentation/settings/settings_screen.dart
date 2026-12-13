@@ -9,6 +9,7 @@ import '../../data/llm/limits_registry.dart';
 import '../../data/llm/model_catalog.dart';
 import '../../domain/model_config.dart';
 import '../common/model_picker.dart';
+import 'routing_screen.dart';
 import '../common/update_flow.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -51,6 +52,15 @@ class SettingsScreen extends ConsumerWidget {
           title: Text(s.notifications),
           value: st.notificationsEnabled,
           onChanged: n.setNotifications,
+        ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.groups_outlined),
+          title: Text(s.routing),
+          subtitle: Text(s.leaderModeHelp, maxLines: 2, overflow: TextOverflow.ellipsis),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => const RoutingScreen())),
         ),
         const Divider(),
         _Header(s.models),
@@ -195,20 +205,34 @@ class _ModelTile extends ConsumerWidget {
       builder: (_) => _ModelEditDialog(model: model),
     );
     if (result == null) return;
-    ref.read(settingsProvider.notifier).updateModel(
-        model.copyWith(model: result.modelName, baseUrl: result.baseUrl));
+    final notifier = ref.read(settingsProvider.notifier);
+    if (result.remove) {
+      notifier.removeModel(model.id);
+      return;
+    }
+    final keyRef = result.keyRef.isEmpty ? model.keyRef : result.keyRef;
+    notifier.updateModel(model.copyWith(
+        model: result.modelName,
+        baseUrl: result.baseUrl,
+        dailyLimit: result.dailyLimit,
+        keyRef: keyRef));
+    if (result.addVariant) notifier.addVariant(model.copyWith(keyRef: keyRef));
     if (result.key.isNotEmpty) {
-      await ref.read(secureStoreProvider).setAiKey(model.keyRef, result.key);
-      ref.invalidate(_keyProvider(model.keyRef));
+      await ref.read(secureStoreProvider).setAiKey(keyRef, result.key);
+      ref.invalidate(_keyProvider(keyRef));
     }
   }
 }
 
 class _EditResult {
-  const _EditResult(this.modelName, this.baseUrl, this.key);
+  const _EditResult(this.modelName, this.baseUrl, this.key, this.dailyLimit, {this.keyRef = '', this.remove = false, this.addVariant = false});
   final String modelName;
   final String baseUrl;
   final String key;
+  final int dailyLimit;
+  final String keyRef;
+  final bool remove;
+  final bool addVariant;
 }
 
 class _ModelEditDialog extends ConsumerStatefulWidget {
@@ -222,6 +246,8 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
   late final _nameC = TextEditingController(text: widget.model.model);
   late final _urlC = TextEditingController(text: widget.model.baseUrl);
   final _keyC = TextEditingController();
+  late final _limitC = TextEditingController(text: '${widget.model.dailyLimit}');
+  late String _keyRef = widget.model.keyRef;
   bool _busy = false;
   String? _info;
   String? _error;
@@ -231,12 +257,13 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
     _nameC.dispose();
     _urlC.dispose();
     _keyC.dispose();
+    _limitC.dispose();
     super.dispose();
   }
 
   Future<void> _fetch() async {
     final s = S.of(context);
-    final cfg = widget.model.copyWith(baseUrl: _urlC.text.trim());
+    final cfg = widget.model.copyWith(baseUrl: _urlC.text.trim(), keyRef: _keyRef);
     var key = _keyC.text.trim();
     if (key.isEmpty) key = await ref.read(secureStoreProvider).aiKey(cfg.keyRef) ?? '';
     if (key.isEmpty) {
@@ -267,6 +294,41 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
     }
   }
 
+  _EditResult _result({bool addVariant = false}) => _EditResult(
+      _nameC.text.trim(),
+      _urlC.text.trim(),
+      _keyC.text.trim(),
+      int.tryParse(_limitC.text.trim()) ?? 0,
+      keyRef: _keyRef,
+      addVariant: addVariant);
+
+  Widget _keySlotPicker(S s) {
+    final st = ref.watch(settingsProvider);
+    final family = widget.model.keyFamily;
+    final slots = <String>{
+      family,
+      _keyRef,
+      ...st.extraKeyRefs.where((r) => r.split('#').first == family),
+    }.toList();
+    return DropdownButtonFormField<String>(
+      initialValue: _keyRef,
+      decoration: InputDecoration(labelText: s.keySlot),
+      items: [
+        for (final r in slots)
+          DropdownMenuItem(
+              value: r,
+              child: Text(s.keyN(r.contains('#') ? r.split('#').last : '1'))),
+        DropdownMenuItem(value: '__new__', child: Text(s.addKeySlot)),
+      ],
+      onChanged: (v) {
+        if (v == null) return;
+        setState(() => _keyRef = v == '__new__'
+            ? ref.read(settingsProvider.notifier).newKeySlot(family)
+            : v);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
@@ -282,12 +344,20 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
                 controller: _urlC,
                 keyboardType: TextInputType.url,
                 decoration: InputDecoration(labelText: s.baseUrl)),
+          _keySlotPicker(s),
           TextField(
             controller: _keyC,
             obscureText: true,
             autocorrect: false,
             enableSuggestions: false,
             decoration: InputDecoration(labelText: s.apiKey, helperText: s.keySaved),
+          ),
+          TextField(
+            controller: _limitC,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+                labelText: s.dailyLimit,
+                helperText: s.usedToday(ref.read(routerStoreProvider).usedToday(widget.model.id))),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
@@ -309,11 +379,16 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
         ]),
       ),
       actions: [
+        if (widget.model.isVariant)
+          TextButton(
+              onPressed: () => Navigator.pop(
+                  context, const _EditResult('', '', '', 0, remove: true)),
+              child: Text(s.removeModel)),
+        TextButton(
+            onPressed: () => Navigator.pop(context, _result(addVariant: true)),
+            child: Text(s.addModel)),
         TextButton(onPressed: () => Navigator.pop(context), child: Text(s.cancel)),
-        FilledButton(
-            onPressed: () => Navigator.pop(
-                context, _EditResult(_nameC.text.trim(), _urlC.text.trim(), _keyC.text.trim())),
-            child: Text(s.save)),
+        FilledButton(onPressed: () => Navigator.pop(context, _result()), child: Text(s.save)),
       ],
     );
   }

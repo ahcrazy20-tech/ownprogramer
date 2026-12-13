@@ -18,6 +18,9 @@ class SessionState {
   /// one turn (older results get shortened in later turns).
   int turn = 0;
 
+  /// Commits made by the worker in the current turn (drives leader review).
+  int commitsThisTurn = 0;
+
   /// Keys of files already read in this turn, cleared on every commit.
   final Set<String> readThisTurn = {};
 }
@@ -285,6 +288,7 @@ class ToolExecutor {
     state.readThisTurn.clear();
     final sha = await github.commitFiles(
         repo, branch, changes.map((c) => FileWrite(c.path, c.newText)).toList(), message);
+    state.commitsThisTurn++;
     return ToolResult('Committed ${changes.length} file(s) to $branch (${sha.substring(0, 7)}).');
   }
 
@@ -306,6 +310,7 @@ class ToolExecutor {
     }
     state.readThisTurn.clear();
     final sha = await github.commitFiles(repo, branch, [FileWrite(path, null)], message);
+    state.commitsThisTurn++;
     return ToolResult('Deleted $path on $branch (${sha.substring(0, 7)}).');
   }
 

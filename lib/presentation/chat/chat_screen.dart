@@ -110,6 +110,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           Text(widget.repo.name, style: const TextStyle(fontSize: 16)),
           Text(
             [
+              if (settings.leaderMode) s.leaderBadge,
               if (st.branch != null) st.branch!,
               budget > 0 ? '${st.chatTokens}/$budget' : s.tokens(st.chatTokens),
             ].join(' · '),
@@ -129,15 +130,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               }
             },
             itemBuilder: (_) => [
+              CheckedPopupMenuItem(
+                  value: 'auto', checked: st.modelId == 'auto', child: Text(s.autoRouter)),
               for (final m in settings.models)
-                CheckedPopupMenuItem(
-                    value: m.id,
-                    checked: m.id == st.modelId,
-                    child: Text(m.model.isEmpty ? m.label : '${m.label} · ${m.model}')),
-              const PopupMenuDivider(),
-              PopupMenuItem(
-                  value: 'pick:${st.modelId}',
-                  child: Text(s.chooseModelFor(settings.modelById(st.modelId).label))),
+                if (!m.id.startsWith('lead-'))
+                  CheckedPopupMenuItem(
+                      value: m.id,
+                      checked: m.id == st.modelId,
+                      child: Text(m.model.isEmpty ? m.label : '${m.label} · ${m.model}')),
+              if (st.modelId != 'auto') const PopupMenuDivider(),
+              if (st.modelId != 'auto')
+                PopupMenuItem(
+                    value: 'pick:${st.modelId}',
+                    child: Text(s.chooseModelFor(settings.modelById(st.modelId).label))),
             ],
           ),
           PopupMenuButton<String>(
@@ -197,6 +202,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           }
         case ChatRole.tool:
           break;
+        case ChatRole.note:
+          out.add(_NoteCard(text: m.text));
       }
     }
     if (st.streaming.isNotEmpty) out.add(_Bubble(text: st.streaming, mine: false));
@@ -325,6 +332,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   tooltip: 'Send', icon: const Icon(Icons.send), onPressed: _send),
         ]),
       ),
+    );
+  }
+}
+
+/// Leader plan / review verdicts: UI-only cards, never sent to a model.
+class _NoteCard extends StatelessWidget {
+  const _NoteCard({required this.text});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final lines = text.trim().split('\n');
+    final title = lines.first;
+    final body = lines.skip(1).join('\n').trim();
+    return Card(
+      color: scheme.secondaryContainer,
+      child: body.isEmpty
+          ? ListTile(dense: true, title: Text(title, style: TextStyle(color: scheme.onSecondaryContainer)))
+          : Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                dense: true,
+                title: Text(title, style: TextStyle(color: scheme.onSecondaryContainer)),
+                childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                children: [SelectableText(body)],
+              ),
+            ),
     );
   }
 }

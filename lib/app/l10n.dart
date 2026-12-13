@@ -43,6 +43,15 @@ class S {
   String get geminiKey => _t('مفتاح Gemini (AI Studio)', 'Gemini API key (AI Studio)');
   String get xaiKey => _t('مفتاح xAI Grok', 'xAI Grok API key');
   String get openrouterKey => _t('مفتاح OpenRouter', 'OpenRouter API key');
+  String get sambanovaKey => _t('مفتاح SambaNova', 'SambaNova API key');
+  String get keySlot => _t('خانة المفتاح', 'Key slot');
+  String keyN(String n) => _t('المفتاح $n', 'Key $n');
+  String get addKeySlot => _t('+ إضافة مفتاح جديد', '+ Add another key');
+  String get debugReviewer => _t('مراجع الأخطاء (اختياري)', 'Debug reviewer (optional)');
+  String get debugReviewerHelp => _t(
+      'نموذج ثالث بمفتاحه الخاص يراجع بحثاً عن الأخطاء بعد القائد. كل جولة تستهلك طلباً.',
+      'A third model with its own key hunts for bugs after the leader. Each round costs a request.');
+  String debugRounds(int n) => _t('جولات إصلاح المراجع: $n', 'Debug fix rounds: $n');
   String get mistralKey => _t('مفتاح Mistral', 'Mistral API key');
   String get continueBtn => _t('كمّل', 'Continue');
   String get signingIn => _t('بتأكد من الـ Token...', 'Verifying token...');
@@ -183,6 +192,29 @@ class S {
   String get fetchModels => _t('هات الموديلات المتاحة للمفتاح', 'Fetch models for this key');
   String chooseModelFor(String label) => _t('اختار موديل لـ $label', 'Choose a model for $label');
   String get modelUnavailable => _t('الموديل ده مش متاح عند المزود. اختار موديل من القائمة.', 'This model is not available from the provider. Pick one from the list.');
+  String get autoRouter => _t('تلقائي (الراوتر الذكي)', 'Auto (smart router)');
+  String get leaderBadge => _t('قائد+عامل', 'leader+worker');
+  String get routing => _t('القائد والراوتر', 'Leader & router');
+  String get smartRouting => _t('الراوتر الذكي', 'Smart router');
+  String get smartRoutingHelp => _t(
+      'يختار العامل تلقائياً، يحوّل لو الحصة خلصت، ويفضّل الموديل اللي بينجح أكتر.',
+      'Picks the worker automatically, fails over on quota errors and prefers models that succeed more.');
+  String get leaderMode => _t('وضع القائد والعامل', 'Leader & worker mode');
+  String get leaderModeHelp => _t(
+      'موديل قوي يعمل الخطة ويراجع الـ diff (طلبين تقريباً لكل مهمة)، والعامل يعمل الشغل. بيتخطى المهام البسيطة.',
+      'A strong model plans and reviews the diff (about 2 requests per task); the worker does the steps. Simple questions skip it.');
+  String get leaderOrder => _t('ترتيب القادة (الأقوى أولاً)', 'Leader order (strongest first)');
+  String get workerOrder => _t('ترتيب العمال', 'Worker order');
+  String reviewRounds(int n) => _t('جولات إصلاح بعد المراجعة: $n', 'Fix rounds after review: $n');
+  String get dailyLimit => _t('حد الطلبات اليومي (0 = غير معروف)', 'Daily request limit (0 = unknown)');
+  String usedToday(int n) => _t('استُخدم اليوم: $n', 'Used today: $n');
+  String get addModel => _t('أضف موديل تاني على نفس المفتاح', 'Add another model on this key');
+  String get removeModel => _t('احذف الموديل', 'Remove model');
+  String get notReady => _t('مش جاهز (ناقص مفتاح أو موديل)', 'not ready (missing key or model)');
+  String get resetRouter => _t('تصفير ذاكرة الراوتر', 'Reset router memory');
+  String get privacyWarn => _t(
+      'تنبيه خصوصية: موديلات OpenRouter المجانية وGemini المجاني وNVIDIA ممكن تسجل المدخلات. متستخدمهاش مع كود سري.',
+      'Privacy: free OpenRouter models, free Gemini and NVIDIA may log or train on inputs. Do not use them for secret code.');
   String get pickModel => _t('اختار موديل', 'Choose a model');
   String get searchModels => _t('ابحث في الموديلات', 'Search models');
   String get noKeyToFetch => _t('اكتب المفتاح الأول أو احفظه', 'Enter or save the key first');

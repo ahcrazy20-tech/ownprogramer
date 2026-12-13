@@ -18,6 +18,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _xai = TextEditingController();
   final _openrouter = TextEditingController();
   final _mistral = TextEditingController();
+  final _sambanova = TextEditingController();
   bool _busy = false;
   String? _error;
 
@@ -28,6 +29,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     _xai.dispose();
     _openrouter.dispose();
     _mistral.dispose();
+    _sambanova.dispose();
     super.dispose();
   }
 
@@ -43,6 +45,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       await store.setAiKey('xai', _xai.text);
       await store.setAiKey('openrouter', _openrouter.text);
       await store.setAiKey('mistral', _mistral.text);
+      await store.setAiKey('sambanova', _sambanova.text);
       await ref.read(authProvider.notifier).signIn(_gh.text);
     } on AppException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -98,6 +101,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             _keyField(_xai, s.xaiKey),
             _keyField(_openrouter, s.openrouterKey),
             _keyField(_mistral, s.mistralKey),
+            _keyField(_sambanova, s.sambanovaKey),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
