@@ -24,6 +24,11 @@ class TurnOutcome {
 /// Runs one user turn: [optional leader plan] -> worker loop -> [optional
 /// leader review, with capped fix rounds]. Without a leader it is just the
 /// worker loop.
+/// Keeps review prompts under small providers' request limits.
+String _capDiff(String d, {int max = 24000}) => d.length <= max
+    ? d
+    : '${d.substring(0, max)}\n[diff truncated: ${d.length - max} more characters]';
+
 class TurnOrchestrator {
   TurnOrchestrator({
     required this.worker,
@@ -151,7 +156,7 @@ class TurnOrchestrator {
 
       final String diff;
       try {
-        diff = await fetchDiff();
+        diff = _capDiff(await fetchDiff());
       } on AppException catch (e) {
         note('⚠️ ${e.message}');
         return outcome();

@@ -50,6 +50,16 @@ class LlmAuthException extends LlmException {
   LlmAuthException(super.message) : super(statusCode: 401);
 }
 
+/// The request is bigger than the model/provider accepts (HTTP 413, or a
+/// per-minute token limit lower than the request itself). Retrying the same
+/// request can never work: it must be shrunk or sent to another model.
+class ContextTooLargeException extends LlmException {
+  ContextTooLargeException(super.message, {this.limitTokens, this.requestedTokens})
+      : super(statusCode: 413);
+  final int? limitTokens;
+  final int? requestedTokens;
+}
+
 /// Connection dropped or timed out while talking to an AI provider.
 class LlmNetworkException extends LlmException {
   LlmNetworkException(super.message);

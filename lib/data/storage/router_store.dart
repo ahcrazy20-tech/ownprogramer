@@ -13,6 +13,7 @@ class RouterStore implements RouterSnapshot {
   static const _kStats = 'router_stats';
   static const _kCool = 'router_cooldowns';
   static const _kDaily = 'router_daily';
+  static const _kLimits = 'router_req_limits';
 
   Map<String, dynamic> _load(String k) {
     final s = _p.getString(k);
@@ -73,9 +74,22 @@ class RouterStore implements RouterSnapshot {
     return _p.setString(_kDaily, jsonEncode(m));
   }
 
+  /// Per-request token limit learned from a "request too large" error.
+  int? learnedRequestLimit(String modelId) {
+    final v = _load(_kLimits)[modelId];
+    return v is int ? v : null;
+  }
+
+  Future<void> learnRequestLimit(String modelId, int tokens) {
+    final m = _load(_kLimits);
+    m[modelId] = tokens;
+    return _p.setString(_kLimits, jsonEncode(m));
+  }
+
   Future<void> reset() async {
     await _p.remove(_kStats);
     await _p.remove(_kCool);
     await _p.remove(_kDaily);
+    await _p.remove(_kLimits);
   }
 }
