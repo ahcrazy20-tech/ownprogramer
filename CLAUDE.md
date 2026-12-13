@@ -22,6 +22,9 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - Big tasks (new app, explicit rewrite, leader says `SIZE: big`) relax the size/deletion limits via `SessionState.allowLargeChange`; the symbol check and honest verification always apply.
 - After each turn the orchestrator re-checks the PR diff with `DiffFacts`; blockers (huge deletions, truncated diff, removed symbols still used) send the worker back without a model opinion, and a rejected review blocks the in-app merge.
 - CI analysis (`get_run_status`/`get_run_logs`) names the failing step, steps that never ran, and whether the default branch also fails.
+- New identifiers an edit starts using must be defined/imported somewhere (file, task, or repo search) or the commit is rejected.
+- `open_pull_request` is refused while any `edit_file` failed (`SessionState.failedEdits`); the leader checks the PR description against the diff.
+- In-app merge (and auto-merge) is blocked when the latest CI run failed before compile/tests ran (`jobsNeverBuilt`).
 
 ## Quality gates
 - `flutter analyze` must be clean and `flutter test` green before merging.

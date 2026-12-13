@@ -588,6 +588,26 @@ class ChatController extends Notifier<ChatState> {
     state = state.copyWith(messages: List.of(_history));
   }
 
+  /// Non-null when the PR's latest CI run failed before compile/tests ran:
+  /// merging would ship code nobody has built.
+  Future<String?> _ciNeverBuilt(GitHubService gh, int n) async {
+    try {
+      final pr = await gh.getPullRequest(repo, n);
+      final runs = await gh.listRuns(repo, branch: pr.headRef, perPage: 5);
+      final done = runs.where((r) => r.isCompleted).toList();
+      if (done.isEmpty) return null;
+      final latest = done.first;
+      if (!latest.isFailure) return null;
+      final jobs = await gh.listJobs(repo, latest.id);
+      if (jobsNeverBuilt(jobs)) {
+        return 'Merge blocked: CI failed before the code was built or tested '
+            '("${latest.name}" stopped early), so nobody has verified this change. '
+            'Fix the CI setup first, or ask the worker to fix it.';
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Set when the leader / debug reviewer / app checks rejected the PR.
   String? _mergeBlock;
 
@@ -596,6 +616,9 @@ class ChatController extends Notifier<ChatState> {
   Future<void> mergeOpenPr() async {
     final n = _session.openPrNumber ?? state.prNumber;
     if (n == null) return;
+    final gh0 = requireGitHub(ref);
+    final ciBlock = await _ciNeverBuilt(gh0, n);
+    if (ciBlock != null) throw AppException(ciBlock);
     final blocked = _mergeBlock;
     if (blocked != null) {
       throw AppException(
