@@ -80,11 +80,19 @@ jobs:
       # The run number doubles as the build number: the in-app updater compares
       # it with the number in the latest release tag (v1.0.<run number>).
       - name: Build release APK
-        run: >
-          flutter build apk --release
-          --target-platform android-arm64
-          --build-number ${{ github.run_number }}
-          --build-name 1.0.${{ github.run_number }}
+        # Maven/Gradle plugin downloads sometimes fail with HTTP 429: retry.
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --release \
+                --target-platform android-arm64 \
+                --build-number ${{ github.run_number }} \
+                --build-name 1.0.${{ github.run_number }}; then
+              exit 0
+            fi
+            echo "Build attempt $attempt failed; retrying in 45s"
+            sleep 45
+          done
+          exit 1
 
       - name: Name the APK
         run: cp build/app/outputs/flutter-apk/app-release.apk repopilot.apk
