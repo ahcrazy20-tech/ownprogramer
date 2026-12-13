@@ -93,7 +93,30 @@ final List<ToolSpec> workerTools = [
     'Edits apply in order. The user must approve.',
     _obj(
       {
-        'path': _str('File path'),
+        'path': _str('File path (single-file form)'),
+        'files': {
+          'type': 'array',
+          'description':
+              'Optional: patch SEVERAL files in one call instead of path/edits: '
+              '[{path, edits:[{old_text,new_text}]}]. All-or-nothing, one commit.',
+          'items': _obj(
+            {
+              'path': _str('File path'),
+              'edits': {
+                'type': 'array',
+                'description': 'Search/replace edits for this file.',
+                'items': _obj(
+                  {
+                    'old_text': _str('Exact existing text to replace'),
+                    'new_text': _str('Replacement text'),
+                  },
+                  ['old_text', 'new_text'],
+                ),
+              },
+            },
+            ['path', 'edits'],
+          ),
+        },
         'edits': {
           'type': 'array',
           'description': 'Search/replace edits.',
@@ -107,7 +130,7 @@ final List<ToolSpec> workerTools = [
         },
         'commit_message': _str('Short commit message'),
       },
-      ['path', 'edits', 'commit_message'],
+      ['commit_message'],
     ),
   ),
   ToolSpec(

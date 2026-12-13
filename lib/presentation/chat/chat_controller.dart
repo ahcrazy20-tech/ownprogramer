@@ -290,6 +290,7 @@ class ChatController extends Notifier<ChatState> {
     final msg = ChatMessage.user(t, images: images);
     _history.add(msg);
     _session.turn++;
+    _requestsThisTurn = 0;
     _session.commitsThisTurn = 0;
     _session.ciHintGiven = false;
     _session.riskyThisTurn = false;
@@ -381,6 +382,9 @@ class ChatController extends Notifier<ChatState> {
       _repoMap ??= await _loadRepoMap(gh);
       _session.testFirst = settings.testFirst;
       await _checkBaseline(gh);
+      if (tier != TaskTier.light && workers.isNotEmpty) {
+        _warnBudget(router, settings, workers.first.id);
+      }
       _session.attachTrace = settings.attachTrace;
       _session.log(
         'turn start: tier=${tier.name}, workers=${workers.map((w) => w.id).join('>')}, '
@@ -431,6 +435,9 @@ class ChatController extends Notifier<ChatState> {
         fetchDiff: () => gh.diffAgainstDefault(repo, _session.workingBranch!),
         allowLargeChange: () => _session.allowLargeChange,
         usageCheck: (removed) => _removedUsages(gh, removed),
+        preload: small || tier == TaskTier.light
+            ? null
+            : (plan) => _preloadPlanFiles(gh, plan),
         ciFacts: () async => [
           if (_session.verification.isNotEmpty) 'Build: ${_session.verification}'
           else 'Build: no CI result is available for this branch (NOT verified).',
@@ -728,9 +735,58 @@ class ChatController extends Notifier<ChatState> {
           debugApproved: outcome.debugApproved,
           baselineBroken: _session.baselineBroken,
           committedPaths: Set.of(_session.committedPaths),
+          requests: _requestsThisTurn,
         ),
       );
     } catch (_) {}
+  }
+
+  /// Requests the worker made in the current turn (for the report/budget).
+  int _requestsThisTurn = 0;
+
+  /// Reads the files the plan names and hands them to the worker up front,
+  /// saving the read_file round trips (each is a request on a free quota).
+  Future<String> _preloadPlanFiles(GitHubService gh, String plan) async {
+    final paths = planFiles(plan, _tree ?? '');
+    if (paths.isEmpty) return '';
+    final b = StringBuffer(
+      '\n\nFILES PRE-READ BY THE APP (do not read_file them again; copy old_text '
+      'verbatim from here):\n',
+    );
+    var any = false;
+    for (final p in paths) {
+      try {
+        final ref = _session.workingBranch;
+        final f = await gh.readFileOrNull(
+          repo,
+          p,
+          ref: ref,
+          maxChars: 6000,
+        );
+        if (f == null) continue;
+        _session.markSeen(p);
+        any = true;
+        b.writeln('### $p${f.truncated ? ' (TRUNCATED: use read_file with start_line for the rest)' : ''}');
+        b.writeln('```');
+        b.writeln(f.text);
+        b.writeln('```');
+      } catch (_) {
+        // Pre-reading is best effort.
+      }
+    }
+    _session.log('preloaded ${paths.length} plan file(s)');
+    return any ? b.toString() : '';
+  }
+
+  /// Warns before a task that the worker's daily quota may not cover.
+  void _warnBudget(RouterStore router, AppSettings s, String? workerId) {
+    if (workerId == null || !s.models.any((m) => m.id == workerId)) return;
+    final limit = s.modelById(workerId).dailyLimit;
+    if (limit <= 0) return;
+    final left = limit - router.usedToday(workerId);
+    if (left < 9) {
+      _note(S(s.languageCode).budgetWarning(workerId, left));
+    }
   }
 
   bool _baselineChecked = false;
@@ -965,6 +1021,7 @@ class ChatController extends Notifier<ChatState> {
         u.add(repo.fullName, providerId, usage.total);
         state = state.copyWith(chatTokens: u.forChat(repo.fullName));
       case AgentRequestStarted(:final providerId):
+        _requestsThisTurn++;
         unawaited(router.countRequest(providerId));
       case AgentProviderSwitched(
         :final from,
