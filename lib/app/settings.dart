@@ -14,6 +14,7 @@ class AppSettings {
     required this.tokenBudget,
     required this.notificationsEnabled,
     required this.smartRouting,
+    required this.autoMerge,
     required this.leaderMode,
     required this.leaderChain,
     required this.workerChain,
@@ -34,6 +35,9 @@ class AppSettings {
 
   /// Pick the worker automatically (router) instead of one fixed model.
   final bool smartRouting;
+
+  /// Merge the PR by itself once CI passes and all reviewers approve.
+  final bool autoMerge;
 
   /// Strong "leader" model plans and reviews; the worker does the tool calls.
   final bool leaderMode;
@@ -61,6 +65,7 @@ class AppSettings {
     int? tokenBudget,
     bool? notificationsEnabled,
     bool? smartRouting,
+    bool? autoMerge,
     bool? leaderMode,
     List<String>? leaderChain,
     List<String>? workerChain,
@@ -80,6 +85,7 @@ class AppSettings {
         tokenBudget: tokenBudget ?? this.tokenBudget,
         notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
         smartRouting: smartRouting ?? this.smartRouting,
+        autoMerge: autoMerge ?? this.autoMerge,
         leaderMode: leaderMode ?? this.leaderMode,
         leaderChain: leaderChain ?? this.leaderChain,
         workerChain: workerChain ?? this.workerChain,
@@ -129,6 +135,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       tokenBudget: _p.getInt('token_budget') ?? 0,
       notificationsEnabled: _p.getBool('notifications') ?? true,
       smartRouting: _p.getBool('smart_routing') ?? false,
+      autoMerge: _p.getBool('auto_merge') ?? false,
       leaderMode: _p.getBool('leader_mode') ?? false,
       leaderChain: _p.getStringList('leader_chain') ?? ModelConfig.defaultLeaderChain,
       workerChain: _p.getStringList('worker_chain') ?? ModelConfig.defaultWorkerChain,
@@ -169,6 +176,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setNotifications(bool on) {
     _p.setBool('notifications', on);
     state = state.copyWith(notificationsEnabled: on);
+  }
+
+  void setAutoMerge(bool on) {
+    _p.setBool('auto_merge', on);
+    state = state.copyWith(autoMerge: on);
   }
 
   void setSmartRouting(bool on) {

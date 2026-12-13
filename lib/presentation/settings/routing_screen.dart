@@ -72,6 +72,12 @@ class RoutingScreen extends ConsumerWidget {
             ),
           ),
         SwitchListTile(
+          title: Text(s.autoMerge),
+          subtitle: Text(s.autoMergeHelp),
+          value: st.autoMerge,
+          onChanged: n.setAutoMerge,
+        ),
+        SwitchListTile(
           title: Text(s.smartRouting),
           subtitle: Text(s.smartRoutingHelp),
           value: st.smartRouting,

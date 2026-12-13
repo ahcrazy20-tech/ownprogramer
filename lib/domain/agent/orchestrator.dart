@@ -4,6 +4,19 @@ import 'agent_loop.dart';
 import 'approval.dart';
 import 'leader.dart';
 
+/// What the reviewers concluded at the end of a turn (null = did not run).
+class TurnOutcome {
+  const TurnOutcome({this.leaderApproved, this.debugApproved, this.debugExpected = false});
+  final bool? leaderApproved;
+  final bool? debugApproved;
+  final bool debugExpected;
+
+  /// Safe to merge without asking: the leader approved, and so did the
+  /// debug reviewer when one is configured.
+  bool get allApproved =>
+      leaderApproved == true && (!debugExpected || debugApproved == true);
+}
+
 /// Runs one user turn: [optional leader plan] -> worker loop -> [optional
 /// leader review, with capped fix rounds]. Without a leader it is just the
 /// worker loop.
@@ -40,7 +53,7 @@ class TurnOrchestrator {
   /// Unified diff of the working branch against the default branch.
   final Future<String> Function() fetchDiff;
 
-  Future<void> run({
+  Future<TurnOutcome> run({
     required List<ChatMessage> history,
     required String Function(String plan) systemPrompt,
     required ApprovalHandler approve,
@@ -75,8 +88,14 @@ class TurnOrchestrator {
         note('⚠️ ${e.message}');
       }
     }
-    if (isCancelled?.call() ?? false) return;
+    if (isCancelled?.call() ?? false) return const TurnOutcome();
 
+    bool? leaderOk;
+    bool? debugOk;
+    TurnOutcome outcome() => TurnOutcome(
+        leaderApproved: leaderOk,
+        debugApproved: debugOk,
+        debugExpected: debugger != null && maxDebugRounds > 0);
     var round = 0;
     var debugRound = 0;
     var debugEnabled = debugger != null && maxDebugRounds > 0;
@@ -89,16 +108,16 @@ class TurnOrchestrator {
         isCancelled: isCancelled,
         overBudget: overBudget,
       );
-      if (isCancelled?.call() ?? false) return;
-      if (lead == null && !debugEnabled) return;
-      if (commitsThisTurn() == 0) return; // nothing to review
+      if (isCancelled?.call() ?? false) return outcome();
+      if (lead == null && !debugEnabled) return outcome();
+      if (commitsThisTurn() == 0) return outcome(); // nothing to review
 
       final String diff;
       try {
         diff = await fetchDiff();
       } on AppException catch (e) {
         note('⚠️ ${e.message}');
-        return;
+        return outcome();
       }
       final summary = history.lastWhere(
           (m) => m.role == ChatRole.assistant && m.text.isNotEmpty,
@@ -113,6 +132,7 @@ class TurnOrchestrator {
               plan: plan,
               workerSummary: summary,
               diff: diff);
+          leaderOk = verdict.approved;
           if (verdict.approved) {
             note('✅ ${reply.label}: ${verdict.summary}');
           } else {
@@ -130,27 +150,29 @@ class TurnOrchestrator {
           }
         } on LeaderUnavailable catch (e) {
           note('⚠️ ${e.message}');
+          leaderOk = false;
           reviewEnabled = false;
         }
       }
       if (feedback) continue;
 
       final dbg = debugger;
-      if (dbg == null || !debugEnabled) return;
+      if (dbg == null || !debugEnabled) return outcome();
       try {
         final (verdict, reply) = await dbg.debugReview(
             languageName: languageName,
             request: request,
             workerSummary: summary,
             diff: diff);
+        debugOk = verdict.approved;
         if (verdict.approved) {
           note('🐞✅ ${reply.label}: ${verdict.summary}');
-          return;
+          return outcome();
         }
         final issues = verdict.issues.map((i) => '• ${i.file}: ${i.problem}').join('\n');
         if (debugRound >= maxDebugRounds) {
           note('🐞⚠️ ${reply.label}: ${verdict.summary}\n$issues');
-          return;
+          return outcome();
         }
         debugRound++;
         note('🐞🔁 ${reply.label} ($debugRound/$maxDebugRounds): ${verdict.summary}\n$issues');
@@ -159,8 +181,9 @@ class TurnOrchestrator {
         onEvent(AgentMessageAdded(fb));
       } on LeaderUnavailable catch (e) {
         note('⚠️ ${e.message}');
+        debugOk = false;
         debugEnabled = false;
-        return;
+        return outcome();
       }
     }
   }
