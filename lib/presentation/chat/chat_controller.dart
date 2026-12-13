@@ -6,7 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../app/settings.dart';
 import '../../core/errors.dart';
+import '../../data/storage/router_store.dart';
+import '../../data/storage/secure_store.dart';
 import '../../domain/agent/agent_loop.dart';
+import '../../domain/agent/leader.dart';
+import '../../domain/agent/orchestrator.dart';
+import '../../domain/llm/llm_provider.dart';
+import '../../domain/model_config.dart';
+import '../../domain/routing/router.dart';
 import '../../domain/agent/approval.dart';
 import '../../domain/agent/context_builder.dart';
 import '../../domain/chat.dart';
@@ -104,7 +111,9 @@ class ChatController extends Notifier<ChatState> {
       ..addAll(_sanitize(saved));
     return ChatState(
       messages: List.of(_history),
-      modelId: ref.read(settingsProvider).defaultModelId,
+      modelId: ref.read(settingsProvider).smartRouting
+          ? 'auto'
+          : ref.read(settingsProvider).defaultModelId,
       chatTokens: ref.read(usageStoreProvider).forChat(repo.fullName),
     );
   }
@@ -163,6 +172,7 @@ class ChatController extends Notifier<ChatState> {
     final msg = ChatMessage.user(t);
     _history.add(msg);
     _session.turn++;
+    _session.commitsThisTurn = 0;
     state = state.copyWith(
         messages: List.of(_history), limitReached: false, error: null, notice: null);
     await _runTurn();
@@ -180,18 +190,28 @@ class ChatController extends Notifier<ChatState> {
     state = state.copyWith(running: true, streaming: '', error: null);
     final settings = ref.read(settingsProvider);
     final store = ref.read(secureStoreProvider);
+    final router = ref.read(routerStoreProvider);
     final keepAlive = ref.read(keepAliveProvider);
     unawaited(keepAlive.start('RepoPilot', repo.fullName));
+    final lastUser = _history.lastWhere((m) => m.role == ChatRole.user,
+        orElse: () => ChatMessage.user(''));
+    final tier = TaskClassifier.classify(lastUser.text);
+    String? usedWorkerId;
+    var ok = false;
     try {
       final gh = requireGitHub(ref);
-      final primary = await buildLlmProvider(settings.modelById(state.modelId), store);
-      final providers = [primary];
-      final fbId = settings.fallbackModelId;
-      if (fbId != null && fbId != state.modelId) {
-        try {
-          providers.add(await buildLlmProvider(settings.modelById(fbId), store));
-        } on AppException {
-          // Fallback not configured; ignore.
+      final workers = await _workerProviders(settings, store, router, tier);
+      Leader? leader;
+      if (settings.leaderMode && TaskClassifier.useLeader(tier)) {
+        final leaders = await _leaderProviders(settings, store, router, tier);
+        if (leaders.isNotEmpty) {
+          leader = Leader(
+            leaders,
+            onRequest: (id) => router.countRequest(id),
+            onFailure: (id, e) => _recordFailure(router, id, tier, e),
+            onUsage: (id, u) =>
+                ref.read(usageStoreProvider).add(repo.fullName, id, u.total),
+          );
         }
       }
       _tree ??= await _loadTree(gh);
@@ -203,24 +223,38 @@ class ChatController extends Notifier<ChatState> {
         notes: ref.read(notesStoreProvider),
       );
       final langName = settings.languageCode == 'ar' ? 'Arabic (Egyptian dialect is fine)' : 'English';
-      final loop = AgentLoop(providers: providers, executor: executor, tools: workerTools);
-      await loop.run(
+      final loop = AgentLoop(providers: workers, executor: executor, tools: workerTools);
+      final orchestrator = TurnOrchestrator(
+        worker: loop,
+        leader: leader,
+        maxReviewRounds: settings.maxReviewRounds,
+        languageName: langName,
+        repoName: repo.fullName,
+        tree: _tree!,
+        notes: notes,
+        commitsThisTurn: () => _session.commitsThisTurn,
+        fetchDiff: () => gh.diffAgainstDefault(repo, _session.workingBranch!),
+      );
+      await orchestrator.run(
         history: _history,
-        systemPrompt: () => ContextBuilder.systemPrompt(
+        systemPrompt: (plan) => ContextBuilder.systemPrompt(
           repo: repo,
           tree: _tree!,
           notes: notes,
           languageName: langName,
           workingBranch: _session.workingBranch,
+          leaderPlan: plan,
         ),
         approve: _requestApproval,
-        onEvent: _onEvent,
+        onEvent: (e) => _onEvent(e, router, tier),
         isCancelled: () => _cancelled,
         overBudget: () {
           final b = ref.read(settingsProvider).tokenBudget;
           return b > 0 && ref.read(usageStoreProvider).forChat(repo.fullName) >= b;
         },
       );
+      usedWorkerId = loop.lastProviderId;
+      ok = true;
       unawaited(_notifyIfBackground());
     } on QuotaException catch (e) {
       state = state.copyWith(error: ChatError(ChatErrorKind.quota, e.message));
@@ -236,6 +270,9 @@ class ChatController extends Notifier<ChatState> {
     } catch (e) {
       state = state.copyWith(error: ChatError(ChatErrorKind.other, 'Unexpected error: $e'));
     } finally {
+      if (ok && usedWorkerId != null) {
+        unawaited(router.recordResult(usedWorkerId, tier, success: true));
+      }
       unawaited(keepAlive.stop());
       state = state.copyWith(
           running: false,
@@ -245,6 +282,69 @@ class ChatController extends Notifier<ChatState> {
           messages: List.of(_history),
           branch: _session.workingBranch);
       await ref.read(chatStoreProvider).save(repo.fullName, _history);
+    }
+  }
+
+  /// Config ids that can actually be used (key saved, model chosen).
+  Future<Set<String>> _usable(AppSettings s, SecureStore store) async {
+    final out = <String>{};
+    for (final m in s.models) {
+      final key = await store.aiKey(m.keyRef);
+      if (key == null || key.isEmpty) continue;
+      if (m.model.isEmpty) continue;
+      if (m.kind == ProviderKind.openai && m.baseUrl.isEmpty) continue;
+      out.add(m.id);
+    }
+    return out;
+  }
+
+  Map<String, int> _limits(AppSettings s) =>
+      {for (final m in s.models) m.id: m.dailyLimit};
+
+  Future<List<LlmProvider>> _workerProviders(
+      AppSettings s, SecureStore store, RouterStore router, TaskTier tier) async {
+    if (state.modelId == 'auto') {
+      final ids = ModelRouter.order(
+        chain: s.workerChain,
+        available: await _usable(s, store),
+        tier: tier,
+        state: router,
+        dailyLimits: _limits(s),
+      );
+      if (ids.isEmpty) {
+        throw LlmAuthException('No worker model is ready. Add a key and pick a model in Settings.');
+      }
+      return [for (final id in ids) await buildLlmProvider(s.modelById(id), store)];
+    }
+    final primary = await buildLlmProvider(s.modelById(state.modelId), store);
+    final providers = [primary];
+    final fbId = s.fallbackModelId;
+    if (fbId != null && fbId != state.modelId) {
+      try {
+        providers.add(await buildLlmProvider(s.modelById(fbId), store));
+      } on AppException {
+        // Fallback not configured; ignore.
+      }
+    }
+    return providers;
+  }
+
+  Future<List<LlmProvider>> _leaderProviders(
+      AppSettings s, SecureStore store, RouterStore router, TaskTier tier) async {
+    final ids = ModelRouter.order(
+      chain: s.leaderChain,
+      available: await _usable(s, store),
+      tier: tier,
+      state: router,
+      dailyLimits: _limits(s),
+    );
+    return [for (final id in ids) await buildLlmProvider(s.modelById(id), store)];
+  }
+
+  void _recordFailure(RouterStore router, String id, TaskTier tier, Object e) {
+    unawaited(router.recordResult(id, tier, success: false));
+    if (e is QuotaException) {
+      unawaited(router.setCooldown(id, ModelRouter.cooldownFor(e)));
     }
   }
 
@@ -265,7 +365,7 @@ class ChatController extends Notifier<ChatState> {
     });
   }
 
-  void _onEvent(AgentEvent e) {
+  void _onEvent(AgentEvent e, RouterStore router, TaskTier tier) {
     switch (e) {
       case AgentTextDelta(:final text):
         state = state.copyWith(streaming: state.streaming + text);
@@ -283,7 +383,10 @@ class ChatController extends Notifier<ChatState> {
         final u = ref.read(usageStoreProvider);
         u.add(repo.fullName, providerId, usage.total);
         state = state.copyWith(chatTokens: u.forChat(repo.fullName));
-      case AgentProviderSwitched(:final from, :final to):
+      case AgentRequestStarted(:final providerId):
+        unawaited(router.countRequest(providerId));
+      case AgentProviderSwitched(:final from, :final to, :final fromId, :final error):
+        if (error != null) _recordFailure(router, fromId, tier, error);
         state = state.copyWith(notice: '$from → $to');
       case AgentLimitReached():
         state = state.copyWith(limitReached: true);

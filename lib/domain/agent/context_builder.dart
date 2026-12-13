@@ -42,6 +42,7 @@ class ContextBuilder {
     required String languageName,
     String? workingBranch,
     int maxToolCalls = 15,
+    String leaderPlan = '',
   }) {
     return '''
 You are the WORKER agent of RepoPilot, an assistant that edits the GitHub repository ${repo.fullName} from a phone.
@@ -58,6 +59,7 @@ Rules:
 - You have at most $maxToolCalls tool calls per user message. Be efficient.
 - When done, summarise what changed in 2-4 lines and give the PR number.
 
+${leaderPlan.trim().isEmpty ? '' : 'LEAD ENGINEER PLAN (follow it unless it conflicts with the rules; the lead will review your diff):\n${leaderPlan.trim()}\n'}
 Repo notes (saved by the user/assistant):
 ${notes.trim().isEmpty ? '(none)' : notes.trim()}
 

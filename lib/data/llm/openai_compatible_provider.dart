@@ -61,6 +61,8 @@ class OpenAICompatibleProvider implements LlmProvider {
                       })
                   .toList(),
           });
+        case ChatRole.note:
+          break;
         case ChatRole.tool:
           msgs.add({
             'role': 'tool',

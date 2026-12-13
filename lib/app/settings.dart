@@ -13,6 +13,11 @@ class AppSettings {
     required this.fallbackModelId,
     required this.tokenBudget,
     required this.notificationsEnabled,
+    required this.smartRouting,
+    required this.leaderMode,
+    required this.leaderChain,
+    required this.workerChain,
+    required this.maxReviewRounds,
   });
   final String languageCode; // ar | en
   final ThemeMode themeMode;
@@ -23,6 +28,15 @@ class AppSettings {
   /// Max tokens per chat; 0 = unlimited.
   final int tokenBudget;
   final bool notificationsEnabled;
+
+  /// Pick the worker automatically (router) instead of one fixed model.
+  final bool smartRouting;
+
+  /// Strong "leader" model plans and reviews; the worker does the tool calls.
+  final bool leaderMode;
+  final List<String> leaderChain;
+  final List<String> workerChain;
+  final int maxReviewRounds;
 
   ModelConfig modelById(String id) =>
       models.firstWhere((m) => m.id == id, orElse: () => models.first);
@@ -35,6 +49,11 @@ class AppSettings {
     Object? fallbackModelId = _keep,
     int? tokenBudget,
     bool? notificationsEnabled,
+    bool? smartRouting,
+    bool? leaderMode,
+    List<String>? leaderChain,
+    List<String>? workerChain,
+    int? maxReviewRounds,
   }) =>
       AppSettings(
         languageCode: languageCode ?? this.languageCode,
@@ -46,6 +65,11 @@ class AppSettings {
             : fallbackModelId as String?,
         tokenBudget: tokenBudget ?? this.tokenBudget,
         notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+        smartRouting: smartRouting ?? this.smartRouting,
+        leaderMode: leaderMode ?? this.leaderMode,
+        leaderChain: leaderChain ?? this.leaderChain,
+        workerChain: workerChain ?? this.workerChain,
+        maxReviewRounds: maxReviewRounds ?? this.maxReviewRounds,
       );
 }
 
@@ -85,6 +109,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
       fallbackModelId: (fb == null || fb.isEmpty) ? null : fb,
       tokenBudget: _p.getInt('token_budget') ?? 0,
       notificationsEnabled: _p.getBool('notifications') ?? true,
+      smartRouting: _p.getBool('smart_routing') ?? false,
+      leaderMode: _p.getBool('leader_mode') ?? false,
+      leaderChain: _p.getStringList('leader_chain') ?? ModelConfig.defaultLeaderChain,
+      workerChain: _p.getStringList('worker_chain') ?? ModelConfig.defaultWorkerChain,
+      maxReviewRounds: _p.getInt('max_review_rounds') ?? 2,
     );
   }
 
@@ -116,6 +145,62 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setNotifications(bool on) {
     _p.setBool('notifications', on);
     state = state.copyWith(notificationsEnabled: on);
+  }
+
+  void setSmartRouting(bool on) {
+    _p.setBool('smart_routing', on);
+    state = state.copyWith(smartRouting: on);
+  }
+
+  void setLeaderMode(bool on) {
+    _p.setBool('leader_mode', on);
+    state = state.copyWith(leaderMode: on);
+  }
+
+  void setLeaderChain(List<String> ids) {
+    _p.setStringList('leader_chain', ids);
+    state = state.copyWith(leaderChain: ids);
+  }
+
+  void setWorkerChain(List<String> ids) {
+    _p.setStringList('worker_chain', ids);
+    state = state.copyWith(workerChain: ids);
+  }
+
+  void setMaxReviewRounds(int n) {
+    _p.setInt('max_review_rounds', n.clamp(0, 4));
+    state = state.copyWith(maxReviewRounds: n.clamp(0, 4));
+  }
+
+  /// Adds another model on the same provider/key (e.g. a second OpenRouter model).
+  ModelConfig addVariant(ModelConfig base) {
+    var n = 1;
+    final baseId = base.id.split('#').first;
+    while (state.models.any((m) => m.id == '$baseId#$n')) {
+      n++;
+    }
+    final v = ModelConfig(
+      id: '$baseId#$n',
+      label: '${base.label.split(' #').first} #$n',
+      kind: base.kind,
+      model: '',
+      keyRef: base.keyRef,
+      baseUrl: base.baseUrl,
+    );
+    final list = [...state.models, v];
+    _p.setString('models', ModelConfig.encodeList(list));
+    state = state.copyWith(models: list);
+    return v;
+  }
+
+  void removeModel(String id) {
+    final list = state.models.where((m) => m.id != id).toList();
+    _p.setString('models', ModelConfig.encodeList(list));
+    state = state.copyWith(
+      models: list,
+      leaderChain: state.leaderChain.where((x) => x != id).toList(),
+      workerChain: state.workerChain.where((x) => x != id).toList(),
+    );
   }
 
   void updateModel(ModelConfig m) {

@@ -53,6 +53,8 @@ class GeminiProvider implements LlmProvider {
             });
           }
           if (parts.isNotEmpty) contents.add({'role': 'model', 'parts': parts});
+        case ChatRole.note:
+          break;
         case ChatRole.tool:
           final part = {
             'functionResponse': {

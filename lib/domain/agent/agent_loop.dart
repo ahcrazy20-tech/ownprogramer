@@ -26,6 +26,12 @@ class AgentMessageAdded extends AgentEvent {
   final ChatMessage message;
 }
 
+/// A model request is about to be sent (used for the daily request counter).
+class AgentRequestStarted extends AgentEvent {
+  const AgentRequestStarted(this.providerId);
+  final String providerId;
+}
+
 class AgentToolStarted extends AgentEvent {
   const AgentToolStarted(this.call);
   final ToolCall call;
@@ -38,10 +44,14 @@ class AgentUsageEvent extends AgentEvent {
 }
 
 class AgentProviderSwitched extends AgentEvent {
-  const AgentProviderSwitched(this.from, this.to, this.reason);
+  const AgentProviderSwitched(this.from, this.to, this.reason,
+      {this.fromId = '', this.toId = '', this.error});
   final String from;
   final String to;
   final String reason;
+  final String fromId;
+  final String toId;
+  final QuotaException? error;
 }
 
 class AgentLimitReached extends AgentEvent {
@@ -77,6 +87,9 @@ class AgentLoop {
   final List<ToolSpec> tools;
   final int maxToolCalls;
 
+  /// Provider that produced the last completed model turn (for router stats).
+  String? lastProviderId;
+
   /// Runs one user turn. [history] is mutated: assistant and tool messages are
   /// appended as they happen. [systemPrompt] is a callback so it can reflect
   /// the latest working branch.
@@ -100,6 +113,7 @@ class AgentLoop {
       }
       final text = StringBuffer();
       final calls = <ToolCall>[];
+      onEvent(AgentRequestStarted(providers[providerIdx].id));
       try {
         final stream = providers[providerIdx].stream(
           systemPrompt: systemPrompt(),
@@ -129,13 +143,17 @@ class AgentLoop {
         if (providerIdx + 1 < providers.length) {
           final from = providers[providerIdx].label;
           providerIdx++;
-          onEvent(AgentProviderSwitched(from, providers[providerIdx].label, e.message));
+          onEvent(AgentProviderSwitched(from, providers[providerIdx].label, e.message,
+              fromId: providers[providerIdx - 1].id,
+              toId: providers[providerIdx].id,
+              error: e));
           onEvent(const AgentStreamReset());
           continue;
         }
         rethrow;
       }
 
+      lastProviderId = providers[providerIdx].id;
       if (text.isNotEmpty || calls.isNotEmpty) {
         final msg = ChatMessage(
             role: ChatRole.assistant, text: text.toString(), toolCalls: calls);

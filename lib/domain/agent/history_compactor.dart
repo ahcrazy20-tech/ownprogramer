@@ -16,6 +16,7 @@ class HistoryCompactor {
   final int maxOldMessages;
 
   List<ChatMessage> compact(List<ChatMessage> history) {
+    history = [for (final m in history) if (m.role != ChatRole.note) m];
     final lastUser = history.lastIndexWhere((m) => m.role == ChatRole.user);
     if (lastUser <= 0) return List.of(history);
 
@@ -65,6 +66,7 @@ class HistoryCompactor {
           ],
         );
       case ChatRole.user:
+      case ChatRole.note:
         return m;
     }
   }

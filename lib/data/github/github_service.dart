@@ -290,6 +290,29 @@ class GitHubService {
     return commit['sha'] as String;
   }
 
+  /// Changed files (with patches) of [branch] against the default branch,
+  /// as one text block capped for model input.
+  Future<String> diffAgainstDefault(RepoRef repo, String branch,
+      {int perFile = 5000, int total = 24000}) async {
+    final j = await _request('GET',
+        '${_r(repo)}/compare/${_encodeRef(repo.defaultBranch)}...${_encodeRef(branch)}')
+        as Map;
+    final buf = StringBuffer();
+    for (final f in ((j['files'] as List?) ?? [])) {
+      final m = f as Map;
+      var patch = (m['patch'] as String?) ?? '(no textual patch)';
+      if (patch.length > perFile) patch = '${patch.substring(0, perFile)}\n[patch truncated]';
+      buf.writeln('### ${m['filename']} (${m['status']} +${m['additions']} -${m['deletions']})');
+      buf.writeln(patch);
+      buf.writeln();
+      if (buf.length > total) {
+        buf.writeln('[diff truncated]');
+        break;
+      }
+    }
+    return buf.isEmpty ? '(empty diff)' : buf.toString();
+  }
+
   /// Number of commits [branch] is ahead of the default branch.
   Future<int> aheadBy(RepoRef repo, String branch) async {
     final j = await _request('GET',

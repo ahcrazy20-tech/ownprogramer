@@ -11,6 +11,7 @@ class ModelConfig {
     required this.model,
     required this.keyRef,
     this.baseUrl = '',
+    this.dailyLimit = 0,
   });
   final String id;
   final String label;
@@ -19,13 +20,21 @@ class ModelConfig {
   final String keyRef;
   final String baseUrl;
 
-  ModelConfig copyWith({String? label, String? model, String? baseUrl}) => ModelConfig(
+  /// Requests per day this model may be used for (0 = unknown / unlimited).
+  /// The router stops using it for the day once the local counter reaches it.
+  final int dailyLimit;
+
+  /// True for models the user added (variants of a preset).
+  bool get isVariant => id.contains('#');
+
+  ModelConfig copyWith({String? label, String? model, String? baseUrl, int? dailyLimit}) => ModelConfig(
         id: id,
         label: label ?? this.label,
         kind: kind,
         model: model ?? this.model,
         keyRef: keyRef,
         baseUrl: baseUrl ?? this.baseUrl,
+        dailyLimit: dailyLimit ?? this.dailyLimit,
       );
 
   Map<String, dynamic> toJson() => {
@@ -35,6 +44,7 @@ class ModelConfig {
         'model': model,
         'keyRef': keyRef,
         'baseUrl': baseUrl,
+        'dailyLimit': dailyLimit,
       };
 
   factory ModelConfig.fromJson(Map<String, dynamic> j) => ModelConfig(
@@ -44,6 +54,7 @@ class ModelConfig {
         model: j['model'] as String,
         keyRef: j['keyRef'] as String,
         baseUrl: (j['baseUrl'] as String?) ?? '',
+        dailyLimit: (j['dailyLimit'] as int?) ?? 0,
       );
 
   static String encodeList(List<ModelConfig> l) =>
@@ -51,6 +62,63 @@ class ModelConfig {
   static List<ModelConfig> decodeList(String s) => (jsonDecode(s) as List)
       .map((e) => ModelConfig.fromJson(Map<String, dynamic>.from(e as Map)))
       .toList();
+
+  /// Strongest free OpenRouter models first (verified listed as free on
+  /// openrouter.ai on 2026-12-13). They need an OpenRouter key.
+  static const leaderPresets = <ModelConfig>[
+    ModelConfig(
+        id: 'lead-muse',
+        label: 'Leader: Meta Muse Ember 1.1',
+        kind: ProviderKind.openai,
+        model: 'meta/muse-ember-1.1:free',
+        keyRef: 'openrouter',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        dailyLimit: 50),
+    ModelConfig(
+        id: 'lead-nemotron-ultra',
+        label: 'Leader: Nemotron 3 Ultra',
+        kind: ProviderKind.openai,
+        model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+        keyRef: 'openrouter',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        dailyLimit: 50),
+    ModelConfig(
+        id: 'lead-nemotron-super',
+        label: 'Leader: Nemotron 3.5 Super',
+        kind: ProviderKind.openai,
+        model: 'nvidia/nemotron-3.5-super-vl:free',
+        keyRef: 'openrouter',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        dailyLimit: 50),
+    ModelConfig(
+        id: 'lead-flint',
+        label: 'Leader: Recursive Flint 1.1',
+        kind: ProviderKind.openai,
+        model: 'recursive/flint-v1.1:free',
+        keyRef: 'openrouter',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        dailyLimit: 50),
+    ModelConfig(
+        id: 'lead-gemma',
+        label: 'Leader: Gemma 4 31B',
+        kind: ProviderKind.openai,
+        model: 'google/gemma-4-31b-it:free',
+        keyRef: 'openrouter',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        dailyLimit: 50),
+  ];
+
+  /// Default leader order, strongest first.
+  static const defaultLeaderChain = [
+    'lead-muse',
+    'lead-nemotron-ultra',
+    'lead-nemotron-super',
+    'lead-flint',
+    'lead-gemma',
+  ];
+
+  /// Default worker order: high request limits first.
+  static const defaultWorkerChain = ['gemini-lite', 'groq', 'mistral', 'nvidia', 'gemini'];
 
   static const defaults = <ModelConfig>[
     ModelConfig(
@@ -80,6 +148,29 @@ class ModelConfig {
         model: 'mistral-large-latest',
         keyRef: 'mistral',
         baseUrl: 'https://api.mistral.ai/v1'),
+    ModelConfig(
+        id: 'gemini-lite',
+        label: 'Gemini Flash-Lite',
+        kind: ProviderKind.gemini,
+        model: 'gemini-flash-lite-latest',
+        keyRef: 'gemini',
+        dailyLimit: 500),
+    ModelConfig(
+        id: 'groq',
+        label: 'Groq',
+        kind: ProviderKind.openai,
+        model: 'openai/gpt-oss-120b',
+        keyRef: 'groq',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        dailyLimit: 1000),
+    ModelConfig(
+        id: 'nvidia',
+        label: 'NVIDIA Build',
+        kind: ProviderKind.openai,
+        model: '',
+        keyRef: 'nvidia',
+        baseUrl: 'https://integrate.api.nvidia.com/v1'),
+    ...leaderPresets,
     ModelConfig(
         id: 'custom',
         label: 'Custom (OpenAI-compatible)',
