@@ -353,6 +353,17 @@ class S {
   String get notSet => _t('غير مفعّل', 'not set');
   String get statusTitle =>
       _t('الموديلز الشغالة دلوقتي:', 'Models in use right now:');
+  String baselineWarning(String branch, String where, String analysis) => _t(
+    '⚠️ الـ CI على الفرع الرئيسي ($branch) بيفشل من قبل ما نبدأ'
+        '${where.isEmpty ? '' : ' (عند: $where)'}. يعني أي تعديل مش هيتأكد ببناء حقيقي. '
+        'لازم نصلح إعداد الـ CI الأول (مثلاً ملف توقيع/keystore ناقص). '
+        'اطلب مني "أصلح الـ CI" وأنا هبدأ بيه.'
+        '${analysis.isEmpty ? '' : '\n$analysis'}',
+    '⚠️ CI on the default branch ($branch) was already failing before this task'
+        '${where.isEmpty ? '' : ' (at: $where)'}. Changes cannot be verified by a real build. '
+        'Fix the CI setup first (e.g. a missing keystore): ask me to "fix CI".'
+        '${analysis.isEmpty ? '' : '\n$analysis'}',
+  );
   String get leaderBadge => _t('قائد+عامل', 'leader+worker');
   String get routing => _t('القائد والراوتر', 'Leader & router');
   String get smartRouting => _t('الراوتر الذكي', 'Smart router');

@@ -134,7 +134,6 @@ class ModelConfig {
   /// Default worker order: high request limits first.
   static const defaultWorkerChain = [
     'gemini-lite',
-    'groq',
     'mistral',
     'nvidia',
     'gemini',

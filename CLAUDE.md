@@ -25,6 +25,10 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - New identifiers an edit starts using must be defined/imported somewhere (file, task, or repo search) or the commit is rejected.
 - `open_pull_request` is refused while any `edit_file` failed (`SessionState.failedEdits`); the leader checks the PR description against the diff.
 - In-app merge (and auto-merge) is blocked when the latest CI run failed before compile/tests ran (`jobsNeverBuilt`).
+- Build gate (`_buildGate`): `open_pull_request` needs CI to have built the branch and passed. A branch failing the same step as the default branch (baseline) is allowed but marked NOT verified; no CI = hint once then "NOT verified". The PR body carries a Verification line; fix loop capped at 3.
+- At the start of each chat the app checks whether the default branch already fails CI and warns the user (offer: fix CI setup first).
+- The app posts a final report (`TurnReport`) from facts after every turn with commits; reviewers get CI facts too. Merge is blocked while CI is red (unless baseline was already broken).
+- `edit_file` matching is whitespace tolerant and failed matches show the closest lines; edits that unbalance brackets or break JSON are rejected. Groq-size (<12K request limit) models are skipped as workers for non-light tasks.
 
 ## Quality gates
 - `flutter analyze` must be clean and `flutter test` green before merging.

@@ -76,6 +76,16 @@ class SessionState {
   /// are known to the undefined-identifier check).
   final Map<String, String> writtenTexts = {};
 
+  /// Verification line for the PR body / final report, set by the build gate.
+  String verification = '';
+
+  /// Set when the default branch already fails CI (text: what fails). A
+  /// failing branch with the same failure is not blamed on the change.
+  String? baselineBroken;
+
+  /// Times the build gate refused a PR because CI failed on the branch.
+  int gateFailures = 0;
+
   /// Require CI to pass before open_pull_request.
   bool testFirst = false;
   bool ciHintGiven = false;
@@ -510,6 +520,17 @@ class ToolExecutor {
         isError: true,
       );
     }
+    for (final c in changes) {
+      final n = c.newText;
+      if (n == null || c.oldText == n) continue;
+      final problem = syntaxProblem(c.path, c.oldText, n);
+      if (problem != null) {
+        return ToolResult(
+          'Rejected: $problem Fix the edit so the file stays valid.',
+          isError: true,
+        );
+      }
+    }
     final undefined = await _undefinedIdentifiers(changes);
     if (undefined.isNotEmpty) {
       return ToolResult(
@@ -735,33 +756,15 @@ class ToolExecutor {
         isError: true,
       );
     }
-    if (state.testFirst) {
-      final ci = await github.ciState(
-        repo,
-        await github.branchSha(repo, branch),
-      );
-      if (ci == CiState.failure || ci == CiState.pending) {
-        return ToolResult(
-          ci == CiState.failure
-              ? 'Test-first mode: CI is failing on $branch. Fix it before opening the PR.'
-              : 'Test-first mode: CI is still running on $branch. Call check_branch_ci with wait_seconds first.',
-          isError: true,
-        );
-      }
-      if (ci == CiState.none && !state.ciHintGiven) {
-        state.ciHintGiven = true;
-        return const ToolResult(
-          'Test-first mode: no CI checks exist for this branch. If the repo has a workflow with '
-          'workflow_dispatch, run it with run_workflow on this branch and wait for it with '
-          'get_run_status; otherwise call open_pull_request again to proceed.',
-          isError: true,
-        );
-      }
-    }
+    final gate = await _buildGate(branch);
+    if (gate != null) return gate;
+    final verified = state.verification.isEmpty
+        ? body
+        : '$body\n\n**Verification:** ${state.verification}';
     final fullBody = state.attachTrace && state.trace.isNotEmpty
-        ? '$body\n\n<details><summary>RepoPilot run trace</summary>\n\n```\n'
+        ? '$verified\n\n<details><summary>RepoPilot run trace</summary>\n\n```\n'
             '${Supervisor.renderTrace(state.trace, maxChars: 5000)}\n```\n\n</details>'
-        : body;
+        : verified;
     final pr = await github.openPullRequest(
       repo,
       title: title,
@@ -770,6 +773,105 @@ class ToolExecutor {
     );
     state.openPrNumber = pr.number;
     return ToolResult('Opened PR #${pr.number}: ${pr.url}');
+  }
+
+  /// Mandatory build gate: a PR is only opened after CI built the branch,
+  /// unless CI is absent (then the PR says it is unverified) or the default
+  /// branch fails the same way (not this change's fault).
+  Future<ToolResult?> _buildGate(String branch) async {
+    CiState ci;
+    try {
+      final sha = await github.branchSha(repo, branch);
+      ci = await github.ciState(repo, sha);
+      final deadline = DateTime.now().add(const Duration(seconds: 55));
+      while (ci == CiState.pending && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(pollInterval);
+        ci = await github.ciState(repo, sha);
+      }
+    } on GitHubException {
+      state.verification = 'Not verified: CI status could not be read.';
+      return null;
+    }
+    switch (ci) {
+      case CiState.success:
+        state.verification = '✅ CI built and tested this branch and passed.';
+        return null;
+      case CiState.pending:
+        return const ToolResult(
+          'Build gate: CI is still running on the branch. Call check_branch_ci '
+          'with wait_seconds, then open the PR when it passes.',
+          isError: true,
+        );
+      case CiState.failure:
+        final base = state.baselineBroken ?? await _baselineFailure(branch);
+        if (base != null) {
+          state.baselineBroken = base;
+          state.verification =
+              '⚠️ CI fails on this branch, but it was already failing on '
+              '${repo.defaultBranch} before this change: $base. This change is NOT verified by a build.';
+          return null;
+        }
+        state.gateFailures++;
+        if (state.gateFailures > maxAutoFixAttempts) {
+          return const ToolResult(
+            'Build gate: CI keeps failing after several fix attempts. Do NOT open '
+            'the PR. Tell the user exactly which step fails and stop.',
+            isError: true,
+          );
+        }
+        return ToolResult(
+          'Build gate: CI is failing on the branch (attempt ${state.gateFailures}/$maxAutoFixAttempts). '
+          'Call get_run_logs on the failing run, fix the FIRST error with edit_file, '
+          'wait for CI (check_branch_ci) and only then open the PR.',
+          isError: true,
+        );
+      case CiState.none:
+        if (!state.ciHintGiven) {
+          state.ciHintGiven = true;
+          return const ToolResult(
+            'Build gate: no CI ran for this branch. If the repo has a workflow with '
+            'workflow_dispatch, run it with run_workflow on this branch and wait with '
+            'get_run_status; otherwise call open_pull_request again to proceed (the PR '
+            'will be marked as NOT verified).',
+            isError: true,
+          );
+        }
+        state.verification =
+            '⚠️ No CI ran on this branch: the change is NOT verified by a build.';
+        return null;
+    }
+  }
+
+  /// If the default branch's latest run of the failing workflow stops at the
+  /// same step as the branch's, describes it; otherwise null.
+  Future<String?> _baselineFailure(String branch) async {
+    try {
+      final mine = (await github.listRuns(repo, branch: branch, perPage: 5))
+          .where((r) => r.isCompleted)
+          .toList();
+      final main = (await github.listRuns(
+        repo,
+        branch: repo.defaultBranch,
+        perPage: 5,
+      )).where((r) => r.isCompleted).toList();
+      if (mine.isEmpty || main.isEmpty) return null;
+      final m = mine.first, d = main.first;
+      if (!m.isFailure || !d.isFailure || m.name != d.name) return null;
+      String firstFail(List<JobInfo> jobs) {
+        for (final j in jobs) {
+          for (final st in j.steps) {
+            if (st.conclusion == 'failure') return '${j.name} / ${st.name}';
+          }
+        }
+        return '';
+      }
+      final a = firstFail(await github.listJobs(repo, m.id));
+      final b = firstFail(await github.listJobs(repo, d.id));
+      if (a.isEmpty || a != b) return null;
+      return 'fails at "$a"';
+    } catch (_) {
+      return null;
+    }
   }
 
   String _normalize(String path) {

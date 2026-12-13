@@ -24,6 +24,7 @@ import '../../domain/repomap/repo_map.dart';
 import '../../domain/supervisor/supervisor.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
+import '../../domain/report.dart';
 import '../../domain/status_question.dart';
 import '../../domain/tools/edit_guards.dart';
 import '../../domain/tools/tool_executor.dart';
@@ -378,6 +379,7 @@ class ChatController extends Notifier<ChatState> {
       _tree ??= await _loadTree(gh);
       _repoMap ??= await _loadRepoMap(gh);
       _session.testFirst = settings.testFirst;
+      await _checkBaseline(gh);
       _session.attachTrace = settings.attachTrace;
       _session.log(
         'turn start: tier=${tier.name}, workers=${workers.map((w) => w.id).join('>')}, '
@@ -427,6 +429,14 @@ class ChatController extends Notifier<ChatState> {
         fetchDiff: () => gh.diffAgainstDefault(repo, _session.workingBranch!),
         allowLargeChange: () => _session.allowLargeChange,
         usageCheck: (removed) => _removedUsages(gh, removed),
+        ciFacts: () async => [
+          if (_session.verification.isNotEmpty) 'Build: ${_session.verification}'
+          else 'Build: no CI result is available for this branch (NOT verified).',
+          if (_session.baselineBroken != null)
+            '${repo.defaultBranch} CI was already failing: ${_session.baselineBroken}',
+          if (_session.failedEdits.isNotEmpty)
+            'Failed edits: ${_session.failedEdits.keys.join(', ')}',
+        ],
       );
       final outcome = await orchestrator.run(
         history: _history,
@@ -463,6 +473,9 @@ class ChatController extends Notifier<ChatState> {
         _mergeBlock = outcome.leaderApproved == false || outcome.debugApproved == false
             ? 'leader/debug review not approved'
             : null;
+      }
+      if (_session.commitsThisTurn > 0 && !_cancelled) {
+        await _postReport(gh, outcome);
       }
       if (settings.autoMerge &&
           !_cancelled &&
@@ -647,6 +660,10 @@ class ChatController extends Notifier<ChatState> {
             '("${latest.name}" stopped early), so nobody has verified this change. '
             'Fix the CI setup first, or ask the worker to fix it.';
       }
+      if (_session.baselineBroken == null) {
+        return 'Merge blocked: CI is failing on this PR. Ask the worker to fix '
+            'the build first (the app does not merge red builds).';
+      }
     } catch (_) {}
     return null;
   }
@@ -687,6 +704,57 @@ class ChatController extends Notifier<ChatState> {
       _session.openPrNumber = revert.number;
       state = state.copyWith(prNumber: revert.number);
       _note(S(ref.read(settingsProvider).languageCode).rollbackOpened);
+    }
+  }
+
+  Future<void> _postReport(GitHubService gh, TurnOutcome outcome) async {
+    try {
+      final branch = _session.workingBranch;
+      if (branch == null) return;
+      final diff = await gh.diffAgainstDefault(repo, branch);
+      _note(
+        TurnReport.build(
+          arabic: ref.read(settingsProvider).languageCode == 'ar',
+          prNumber: _session.openPrNumber,
+          diffText: diff,
+          verification: _session.verification,
+          failedEdits: Map.of(_session.failedEdits),
+          leaderApproved: outcome.leaderApproved,
+          debugApproved: outcome.debugApproved,
+          baselineBroken: _session.baselineBroken,
+        ),
+      );
+    } catch (_) {}
+  }
+
+  bool _baselineChecked = false;
+
+  /// Once per chat: does the default branch already fail CI? Then a failing
+  /// branch is not the worker's fault and the user should fix CI first.
+  Future<void> _checkBaseline(GitHubService gh) async {
+    if (_baselineChecked) return;
+    _baselineChecked = true;
+    try {
+      final runs = (await gh.listRuns(repo, branch: repo.defaultBranch, perPage: 5))
+          .where((r) => r.isCompleted)
+          .toList();
+      if (runs.isEmpty || !runs.first.isFailure) return;
+      final jobs = await gh.listJobs(repo, runs.first.id);
+      final a = analyzeJobs(jobs);
+      var where = '';
+      for (final j in jobs) {
+        for (final st in j.steps) {
+          if (st.conclusion == 'failure' && where.isEmpty) {
+            where = '${j.name} / ${st.name}';
+          }
+        }
+      }
+      _session.baselineBroken = where.isEmpty ? 'CI fails' : 'fails at "$where"';
+      final s = S(ref.read(settingsProvider).languageCode);
+      _note(s.baselineWarning(repo.defaultBranch, where, a));
+      _session.log('baseline: ${repo.defaultBranch} CI already failing: $where');
+    } catch (_) {
+      // Best effort: CI info may be unavailable.
     }
   }
 
@@ -783,13 +851,22 @@ class ChatController extends Notifier<ChatState> {
     TaskTier tier,
   ) async {
     if (state.modelId == 'auto') {
-      final ids = ModelRouter.order(
+      var ids = ModelRouter.order(
         chain: s.workerChain,
         available: await _usable(s, store),
         tier: tier,
         state: router,
         dailyLimits: _limits(s),
       );
+      // Tiny per-request limits (e.g. Groq 8K) cannot hold an agent prompt:
+      // keep them only for light tasks, or when nothing else is available.
+      if (tier != TaskTier.light) {
+        final roomy = ids.where((id) {
+          final lim = knownRequestLimit(s.modelById(id));
+          return lim == null || lim >= 12000;
+        }).toList();
+        if (roomy.isNotEmpty) ids = roomy;
+      }
       if (ids.isEmpty) {
         throw LlmAuthException(
           'No worker model is ready. Add a key and pick a model in Settings.',

@@ -71,6 +71,7 @@ Rules:
 - For read-only or analysis requests ("look at the app and suggest improvements"), read the relevant files with the tools first, then answer with your findings.
 - NEVER commit to ${repo.defaultBranch}. First call create_branch (ai/<short-task-name>), then write, then open_pull_request.
 - ALWAYS read an existing file first (read_file), then change it with edit_file (small search/replace patches, old_text copied verbatim). Use create_or_update_files only for NEW files. Never delete or rename a public function/class/property that other files use; if you must, update every user in the same commit. Large rewrites of existing files are rejected unless the user asked for a rewrite or a whole new app. Commit related changes together.
+- BUILD GATE: open_pull_request only works after CI has built the branch and passed. After committing, call check_branch_ci (wait_seconds) and fix the FIRST error from get_run_logs; never open a PR to hide a failing build. The app writes the final report from facts, so do not claim anything the diff or CI does not show.
 - Be honest about verification: only say the code compiles/works if CI or tests actually ran and passed (check_branch_ci). If CI stopped before the build/test step, or you did not check, say so plainly.
 - Never write secrets, tokens or keys into files. Use environment variables or GitHub secrets.
 - Read only the files you need and never read the same file twice in one turn; use start_line/end_line for big files. You cannot see the whole repo, only the tree below.

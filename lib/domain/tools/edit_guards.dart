@@ -2,6 +2,8 @@
 /// intent, declared-symbol extraction and diff facts for the reviewers.
 library;
 
+import 'dart:convert';
+
 import '../../core/line_diff.dart';
 import '../entities.dart';
 
@@ -11,32 +13,148 @@ class EditFailure implements Exception {
 }
 
 /// Applies search/replace edits in order. Every `old_text` must occur exactly
-/// once in the (already edited) text.
+/// once in the (already edited) text. When the exact text is missing, a
+/// whitespace-tolerant line match is tried (indentation / trailing spaces),
+/// like Aider's flexible matching; the replacement is re-indented to fit.
 String applyEdits(String text, List<Map<String, String>> edits) {
   var out = text;
   for (var i = 0; i < edits.length; i++) {
     final oldT = edits[i]['old_text'] ?? '';
     final newT = edits[i]['new_text'] ?? '';
-    if (oldT.isEmpty) {
+    if (oldT.trim().isEmpty) {
       throw EditFailure('Edit ${i + 1}: old_text is empty.');
     }
     final first = out.indexOf(oldT);
-    if (first < 0) {
-      throw EditFailure(
-        'Edit ${i + 1}: old_text was not found. It must match the file '
-        'exactly, including whitespace and indentation. Re-read the file '
-        '(read_file with start_line/end_line) and copy the lines verbatim.',
-      );
+    if (first >= 0) {
+      if (out.indexOf(oldT, first + 1) >= 0) {
+        throw EditFailure(
+          'Edit ${i + 1}: old_text matches more than once. Include more '
+          'surrounding lines so it is unique.',
+        );
+      }
+      out = out.replaceRange(first, first + oldT.length, newT);
+      continue;
     }
-    if (out.indexOf(oldT, first + 1) >= 0) {
-      throw EditFailure(
-        'Edit ${i + 1}: old_text matches more than once. Include more '
-        'surrounding lines so it is unique.',
-      );
+    final fuzzy = _fuzzyApply(out, oldT, newT);
+    if (fuzzy != null) {
+      out = fuzzy;
+      continue;
     }
-    out = out.replaceRange(first, first + oldT.length, newT);
+    throw EditFailure(
+      'Edit ${i + 1}: old_text was not found. It must match the file '
+      'exactly. ${nearestSnippet(out, oldT)}',
+    );
   }
   return out;
+}
+
+String? _fuzzyApply(String text, String oldT, String newT) {
+  final lines = text.split('\n');
+  final want = [
+    for (final l in oldT.split('\n'))
+      if (l.trim().isNotEmpty) l.trim(),
+  ];
+  if (want.isEmpty) return null;
+  final hits = <int>[];
+  for (var i = 0; i + want.length <= lines.length; i++) {
+    if (lines[i].trim() != want[0]) continue;
+    var j = i, k = 0;
+    while (k < want.length && j < lines.length) {
+      if (lines[j].trim().isEmpty && lines[j].trim() != want[k]) {
+        j++;
+        continue;
+      }
+      if (lines[j].trim() != want[k]) break;
+      j++;
+      k++;
+    }
+    if (k == want.length) hits.add(i * 100000 + (j - 1));
+  }
+  if (hits.length != 1) return null;
+  final startLine = hits.first ~/ 100000;
+  final endLine = hits.first % 100000;
+  String indentOf(String l) => l.substring(0, l.length - l.trimLeft().length);
+  final fileIndent = indentOf(lines[startLine]);
+  final oldFirst = oldT.split('\n').firstWhere((l) => l.trim().isNotEmpty);
+  final oldIndent = indentOf(oldFirst);
+  final newLines = newT.split('\n').map((l) {
+    if (l.trim().isEmpty) return l;
+    if (fileIndent.length >= oldIndent.length) {
+      return fileIndent.substring(0, fileIndent.length - oldIndent.length) + l;
+    }
+    final cut = oldIndent.length - fileIndent.length;
+    return l.startsWith(' ' * cut) ? l.substring(cut) : l.trimLeft();
+  }).toList();
+  return [
+    ...lines.sublist(0, startLine),
+    ...newLines,
+    ...lines.sublist(endLine + 1),
+  ].join('\n');
+}
+
+/// Shows the part of [text] closest to the missing [oldT], so the model can
+/// copy it exactly instead of guessing again.
+String nearestSnippet(String text, String oldT) {
+  final lines = text.split('\n');
+  final probes = [
+    for (final l in oldT.split('\n'))
+      if (l.trim().length >= 6) l.trim(),
+  ]..sort((a, b) => b.length.compareTo(a.length));
+  for (final probe in probes.take(3)) {
+    var idx = -1;
+    for (final n in [30, 20, 14, 10]) {
+      final key = probe.length > n ? probe.substring(0, n) : probe;
+      idx = lines.indexWhere((l) => l.contains(key));
+      if (idx >= 0) break;
+    }
+    if (idx >= 0) {
+      final from = (idx - 2).clamp(0, lines.length);
+      final to = (idx + 5).clamp(0, lines.length);
+      return 'Closest text in the file (lines ${from + 1}-$to), copy from it:\n'
+          '${lines.sublist(from, to).join('\n')}';
+    }
+  }
+  return 'No similar line exists; read the file again (read_file) before editing.';
+}
+
+/// Net bracket balance of code (strings/comments ignored): `{}`, `()`, `[]`.
+int bracketBalance(String code) {
+  final c = _stripNoise(code);
+  var n = 0;
+  for (final ch in c.runes) {
+    switch (String.fromCharCode(ch)) {
+      case '{':
+      case '(':
+      case '[':
+        n++;
+      case '}':
+      case ')':
+      case ']':
+        n--;
+    }
+  }
+  return n;
+}
+
+/// Problems that would break the file, found without a compiler: JSON that
+/// does not parse, or brackets that were balanced before and are not now.
+String? syntaxProblem(String path, String? oldText, String newText) {
+  final p = path.toLowerCase();
+  if (p.endsWith('.json')) {
+    try {
+      jsonDecode(newText);
+    } catch (_) {
+      return '$path is no longer valid JSON.';
+    }
+    return null;
+  }
+  const code = ['.kt', '.java', '.dart', '.ts', '.tsx', '.js', '.jsx', '.swift', '.cs', '.go', '.rs'];
+  if (!code.any(p.endsWith) || oldText == null) return null;
+  if (bracketBalance(oldText) == 0 && bracketBalance(newText) != 0) {
+    return '$path has unbalanced brackets after the edit (a { ( or [ is '
+        'missing or extra).';
+  }
+  return null;
 }
 
 /// True when the user's request is big enough (new app, big feature, explicit
