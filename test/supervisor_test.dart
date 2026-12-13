@@ -132,7 +132,8 @@ void main() {
       );
       await ex.execute(call(ToolNames.listWorkflows, {}), yes);
       await ex.execute(call(ToolNames.openPullRequest, {'title': 't', 'body': 'Body'}), yes);
-      expect(prBody, 'Body');
+      expect(prBody, startsWith('Body'));
+      expect(prBody, isNot(contains('run trace')));
     });
   });
 

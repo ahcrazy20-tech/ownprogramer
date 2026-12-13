@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repopilot/domain/entities.dart';
+import 'package:repopilot/domain/report.dart';
 import 'package:repopilot/domain/tools/edit_guards.dart';
 import 'package:repopilot/domain/tools/tool_defs.dart';
 import 'package:repopilot/domain/tools/tool_executor.dart';
@@ -56,6 +57,7 @@ Future<(ToolExecutor, SessionState)> ready(FileScenario s) async {
 }
 
 void main() {
+  phase1Tests();
   group('applyEdits', () {
     test('applies in order and keeps the rest', () {
       final out = applyEdits('a\nb\nc', [
@@ -379,6 +381,73 @@ class Foo {
         ]),
         isFalse,
       );
+    });
+  });
+}
+
+void phase1Tests() {
+  group('phase 1 hardening', () {
+    test('indentation-tolerant edit applies and re-indents', () {
+      const file = 'class A {\n    fun go() {\n        run(1)\n    }\n}\n';
+      final out = applyEdits(file, [
+        {'old_text': 'fun go() {\n  run(1)\n}', 'new_text': 'fun go() {\n  run(2)\n}'},
+      ]);
+      expect(out, contains('      run(2)'));
+      expect(out, contains('    fun go() {'));
+    });
+
+    test('missing text error shows the closest lines', () {
+      const file = 'a\nval fontSize = 12\nb\n';
+      try {
+        applyEdits(file, [
+          {'old_text': 'val fontSize = 99', 'new_text': 'x'},
+        ]);
+        fail('should throw');
+      } on EditFailure catch (e) {
+        expect(e.message, contains('val fontSize = 12'));
+      }
+    });
+
+    test('syntaxProblem finds unbalanced brackets and bad JSON', () {
+      expect(syntaxProblem('a.kt', 'fun a() {\n}\n', 'fun a() {\n'), isNotNull);
+      expect(syntaxProblem('a.kt', 'fun a() {\n}\n', 'fun b() {\n}\n'), isNull);
+      expect(syntaxProblem('a.json', '{}', '{'), isNotNull);
+      expect(syntaxProblem('a.json', '{}', '{"a":1}'), isNull);
+    });
+
+    test('unbalanced edit is rejected before commit', () async {
+      final s = FileScenario({'A.kt': 'class A {\n    fun go() {\n    }\n}\n'});
+      final (ex, _) = await ready(s);
+      final r = await ex.execute(
+        call(ToolNames.editFile, {
+          'path': 'A.kt',
+          'edits': [
+            {'old_text': '    fun go() {\n    }\n', 'new_text': '    fun go() {\n'},
+          ],
+          'commit_message': 'm',
+        }),
+        yes,
+      );
+      expect(r.isError, isTrue);
+      expect(r.content, contains('brackets'));
+    });
+
+    test('TurnReport lists facts and flags unverified builds', () {
+      final text = TurnReport.build(
+        arabic: false,
+        prNumber: 3,
+        diffText: 'FILES CHANGED (1):\nFILE: a.kt (modified +4 -2)\n',
+        verification: '',
+        failedEdits: const {'b.kt': 'x'},
+        leaderApproved: true,
+        debugApproved: null,
+        baselineBroken: 'fails at "build / Restore key"',
+      );
+      expect(text, contains('PR #3'));
+      expect(text, contains('+4 / -2'));
+      expect(text, contains('NOT verified'));
+      expect(text, contains('b.kt'));
+      expect(text, contains('already fails CI'));
     });
   });
 }

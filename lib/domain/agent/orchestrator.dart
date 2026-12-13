@@ -47,7 +47,11 @@ class TurnOrchestrator {
     required this.fetchDiff,
     this.allowLargeChange,
     this.usageCheck,
+    this.ciFacts,
   });
+
+  /// CI evidence for the reviewers (build result, failing step).
+  final Future<List<String>> Function()? ciFacts;
 
   /// New app / big feature / explicit rewrite: large diffs are expected.
   final bool Function()? allowLargeChange;
@@ -80,6 +84,14 @@ class TurnOrchestrator {
 
   /// Unified diff of the working branch against the default branch.
   final Future<String> Function() fetchDiff;
+
+  Future<List<String>> _ci() async {
+    try {
+      return await ciFacts?.call() ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
 
   Future<TurnOutcome> run({
     required List<ChatMessage> history,
@@ -218,6 +230,7 @@ class TurnOrchestrator {
             plan: plan,
             workerSummary: summary,
             diff: diff,
+            extraFacts: await _ci(),
           );
           leaderOk = verdict.approved;
           if (verdict.approved) {
@@ -258,6 +271,7 @@ class TurnOrchestrator {
           request: request,
           workerSummary: summary,
           diff: diff,
+          extraFacts: await _ci(),
         );
         debugOk = verdict.approved;
         if (verdict.approved) {

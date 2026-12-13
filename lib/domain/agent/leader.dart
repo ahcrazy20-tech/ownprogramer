@@ -161,6 +161,7 @@ max 220 words, no code, numbered steps, files to change, pitfalls. Do not mentio
     required String request,
     required String workerSummary,
     required String diff,
+    List<String> extraFacts = const [],
   }) async {
     final system =
         '''
@@ -170,7 +171,7 @@ Answer ONLY with JSON, no prose, no code fences:
 {"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
 Ignore style. At most 5 issues.''';
     final user =
-        'User request:\n$request\n\nWorker summary:\n$workerSummary\n\n${_factsBlock(diff)}Diff:\n$diff';
+        'User request:\n$request\n\nWorker summary:\n$workerSummary\n\n${_factsBlock(diff, extraFacts)}Diff:\n$diff';
     final reply = await ask(system, user);
     return (parseVerdict(reply.text), reply);
   }
