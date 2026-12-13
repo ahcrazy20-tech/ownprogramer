@@ -93,6 +93,23 @@ class AgentLoop {
   final List<ToolSpec> tools;
   final int maxToolCalls;
 
+  /// How often a plan-without-action answer is pushed back to the worker.
+  static const maxNudges = 2;
+
+  static final _promise = RegExp(
+    r"خط[ةت]|هبدأ|هنبدأ|هبدا|هنبدا|نبدأ|سأبدأ|سأقوم|سنبدأ|هقرأ|هقرا|هشوف|حابدأ|لنبدأ|بقراءة|"
+    r"i'll|i will|let me|let's|lets |plan:|first,|step 1",
+    caseSensitive: false,
+  );
+  static final _numbered = RegExp(r'^\s*[1-9][.)]', multiLine: true);
+
+  /// True when [text] reads like a plan or promise rather than a final answer.
+  static bool looksLikeUnfulfilledPlan(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return false;
+    return _promise.hasMatch(t) || _numbered.allMatches(t).length >= 2;
+  }
+
   /// Provider that produced the last completed model turn (for router stats).
   String? lastProviderId;
 
@@ -110,6 +127,7 @@ class AgentLoop {
     var toolCalls = 0;
     var providerIdx = 0;
     var networkRetries = 0;
+    var nudges = 0;
 
     while (true) {
       if (isCancelled?.call() ?? false) return;
@@ -175,7 +193,24 @@ class AgentLoop {
         history.add(msg);
         onEvent(AgentMessageAdded(msg));
       }
-      if (calls.isEmpty) return;
+      if (calls.isEmpty) {
+        // The model announced a plan ("I'll start by reading...") but ended
+        // its turn without calling a tool: push it to actually do the work.
+        if (toolCalls == 0 &&
+            nudges < maxNudges &&
+            looksLikeUnfulfilledPlan(text.toString())) {
+          nudges++;
+          final nudge = ChatMessage.hiddenUser(
+            'You described what you will do but called no tool. Do it now: '
+            'call the tools (list_files / read_file / search_code ...) in this response. '
+            'If the task is only analysis, read the files you need first and then answer.',
+          );
+          history.add(nudge);
+          onEvent(AgentMessageAdded(nudge));
+          continue;
+        }
+        return;
+      }
 
       for (final call in calls) {
         if (isCancelled?.call() ?? false) return;

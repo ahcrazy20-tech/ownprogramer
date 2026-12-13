@@ -17,6 +17,7 @@ import '../../domain/llm/llm_provider.dart';
 import '../../domain/model_config.dart';
 import '../../domain/routing/router.dart';
 import '../../domain/agent/approval.dart';
+import '../../domain/agent/auto_merge.dart';
 import '../../domain/agent/context_builder.dart';
 import '../../domain/chat.dart';
 import '../../domain/repomap/repo_map.dart';
@@ -250,7 +251,7 @@ class ChatController extends Notifier<ChatState> {
     final keepAlive = ref.read(keepAliveProvider);
     unawaited(keepAlive.start('RepoPilot', repo.fullName));
     final lastUser = _history.lastWhere(
-      (m) => m.role == ChatRole.user,
+      (m) => m.role == ChatRole.user && !m.hidden,
       orElse: () => ChatMessage.user(''),
     );
     final tier = TaskClassifier.classify(lastUser.text);
@@ -275,6 +276,7 @@ class ChatController extends Notifier<ChatState> {
       Leader? debugger;
       final dbgId = settings.debugReviewerId;
       if (dbgId != null &&
+          settings.models.any((m) => m.id == dbgId) &&
           settings.maxDebugRounds > 0 &&
           tier != TaskTier.light) {
         try {
@@ -292,7 +294,10 @@ class ChatController extends Notifier<ChatState> {
       }
       Leader? comparer;
       final cmpId = settings.compareModelId;
-      if (leader != null && cmpId != null && tier == TaskTier.hard) {
+      if (leader != null &&
+          cmpId != null &&
+          settings.models.any((m) => m.id == cmpId) &&
+          tier == TaskTier.hard) {
         try {
           comparer = Leader(
             [await buildLlmProvider(settings.modelById(cmpId), store)],
@@ -364,7 +369,10 @@ class ChatController extends Notifier<ChatState> {
       );
       usedWorkerId = loop.lastProviderId;
       ok = true;
-      if (settings.autoMerge && !_cancelled && _session.openPrNumber != null) {
+      if (settings.autoMerge &&
+          !_cancelled &&
+          _session.openPrNumber != null &&
+          _session.commitsThisTurn > 0) {
         await _autoMerge(gh, outcome);
       }
       unawaited(_notifyIfBackground());
@@ -496,28 +504,27 @@ class ChatController extends Notifier<ChatState> {
       return;
     }
     _note(s.autoMergeWaiting);
-    state = state.copyWith(messages: List.of(_history));
-    final deadline = DateTime.now().add(const Duration(minutes: 15));
     try {
-      while (!_cancelled) {
-        final pr = await gh.getPullRequest(repo, n);
-        if (pr.merged) return;
-        final ci = await gh.ciState(repo, pr.headSha);
-        if (ci == CiState.failure) {
-          _note(s.autoMergeStopped(s.whyCiFailed));
-          return;
-        }
-        // "none" = no checks at all: with approvals in hand, merge anyway.
-        if (ci == CiState.success || ci == CiState.none) {
-          await mergeOpenPr();
+      final result = await AutoMerger(
+        fetch: () async {
+          final pr = await gh.getPullRequest(repo, n);
+          if (pr.merged) return (true, CiState.none);
+          return (false, await gh.ciState(repo, pr.headSha));
+        },
+        merge: mergeOpenPr,
+        delay: () => Future<void>.delayed(const Duration(seconds: 20)),
+        isCancelled: () => _cancelled,
+      ).run();
+      switch (result) {
+        case AutoMergeResult.merged:
           _note(s.autoMergeDone(n));
-          return;
-        }
-        if (DateTime.now().isAfter(deadline)) {
+        case AutoMergeResult.ciFailed:
+          _note(s.autoMergeStopped(s.whyCiFailed));
+        case AutoMergeResult.timedOut:
           _note(s.autoMergeStopped(s.whyCiTimeout));
-          return;
-        }
-        await Future<void>.delayed(const Duration(seconds: 20));
+        case AutoMergeResult.alreadyMerged:
+        case AutoMergeResult.cancelled:
+          break;
       }
     } on AppException {
       _note(s.autoMergeStopped(s.whyNotMergeable));

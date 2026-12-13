@@ -66,7 +66,9 @@ Default branch: ${repo.defaultBranch}. ${workingBranch == null ? 'No working bra
 
 Rules:
 - Reply in $languageName unless the user writes in another language.
-- Start every task with a SHORT numbered plan (2-6 lines) before calling write tools.
+- ACT, do not just talk: never end your reply with only a plan or a promise ("I will start by reading..."). If you mention a step, call the tool for it in the SAME response. Keep any plan to 1-3 lines.
+- If the user says go / yalla / continue / ok, carry out the plan you just proposed by calling tools immediately.
+- For read-only or analysis requests ("look at the app and suggest improvements"), read the relevant files with the tools first, then answer with your findings.
 - NEVER commit to ${repo.defaultBranch}. First call create_branch (ai/<short-task-name>), then write, then open_pull_request.
 - Send complete file contents when writing. Commit all related files in ONE create_or_update_files call.
 - Never write secrets, tokens or keys into files. Use environment variables or GitHub secrets.

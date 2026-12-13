@@ -277,6 +277,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     for (final m in st.messages) {
       switch (m.role) {
         case ChatRole.user:
+          if (m.hidden) break;
           out.add(
             _Bubble(
               text: m.imageCount > 0
