@@ -39,16 +39,16 @@ class _Snap implements RouterSnapshot {
 }
 
 AgentLoop workerLoop(FakeLlm llm) => AgentLoop(
-      providers: [llm],
-      executor: ToolExecutor(
-        github: GitHubService(dioWith(FakeAdapter((o) => jsonBody({})))),
-        repo: repo,
-        state: SessionState(),
-        notes: _Notes(),
-      ),
-      tools: workerTools,
-      retryDelay: Duration.zero,
-    );
+  providers: [llm],
+  executor: ToolExecutor(
+    github: GitHubService(dioWith(FakeAdapter((o) => jsonBody({})))),
+    repo: repo,
+    state: SessionState(),
+    notes: _Notes(),
+  ),
+  tools: workerTools,
+  retryDelay: Duration.zero,
+);
 
 String verdictJson(String v, {String issue = ''}) =>
     '{"verdict":"$v","summary":"s","issues":[${issue.isEmpty ? '' : '{"file":"a.dart","problem":"$issue","fix":"f"}'}]}';
@@ -57,10 +57,19 @@ void main() {
   group('classifier', () {
     test('questions are light, edits standard, big edits hard', () {
       expect(TaskClassifier.classify('اشرحلي هيكل المشروع'), TaskTier.light);
-      expect(TaskClassifier.classify('what does main.dart do?'), TaskTier.light);
-      expect(TaskClassifier.classify('fix the login button color'), TaskTier.standard);
+      expect(
+        TaskClassifier.classify('what does main.dart do?'),
+        TaskTier.light,
+      );
+      expect(
+        TaskClassifier.classify('fix the login button color'),
+        TaskTier.standard,
+      );
       expect(TaskClassifier.classify('ضيف شاشة إعدادات'), TaskTier.standard);
-      expect(TaskClassifier.classify('refactor the whole app to use riverpod'), TaskTier.hard);
+      expect(
+        TaskClassifier.classify('refactor the whole app to use riverpod'),
+        TaskTier.hard,
+      );
       expect(TaskClassifier.useLeader(TaskTier.light), isFalse);
       expect(TaskClassifier.useLeader(TaskTier.hard), isTrue);
     });
@@ -70,7 +79,11 @@ void main() {
     final chain = ['a', 'b', 'c'];
     test('keeps the user order by default and drops unavailable models', () {
       final o = ModelRouter.order(
-          chain: chain, available: {'a', 'c'}, tier: TaskTier.standard, state: _Snap());
+        chain: chain,
+        available: {'a', 'c'},
+        tier: TaskTier.standard,
+        state: _Snap(),
+      );
       expect(o, ['a', 'c']);
     });
 
@@ -80,7 +93,10 @@ void main() {
         chain: chain,
         available: {'a', 'b', 'c'},
         tier: TaskTier.standard,
-        state: _Snap(cool: {'a': now.add(const Duration(minutes: 5))}, used: {'b': 50}),
+        state: _Snap(
+          cool: {'a': now.add(const Duration(minutes: 5))},
+          used: {'b': 50},
+        ),
         dailyLimits: {'b': 50},
         now: now,
       );
@@ -99,16 +115,19 @@ void main() {
       expect(o.first, 'a');
     });
 
-    test('learns: a model that keeps succeeding outranks a failing earlier one', () {
-      final o = ModelRouter.order(
-        chain: chain,
-        available: {'a', 'b', 'c'},
-        tier: TaskTier.hard,
-        state: _Snap(records: {'a': (0, 5), 'b': (6, 0)}),
-      );
-      expect(o.first, 'b');
-      expect(o.last, 'a');
-    });
+    test(
+      'learns: a model that keeps succeeding outranks a failing earlier one',
+      () {
+        final o = ModelRouter.order(
+          chain: chain,
+          available: {'a', 'b', 'c'},
+          tier: TaskTier.hard,
+          state: _Snap(records: {'a': (0, 5), 'b': (6, 0)}),
+        );
+        expect(o.first, 'b');
+        expect(o.last, 'a');
+      },
+    );
 
     test('everything blocked still returns the usable models', () {
       final now = DateTime(2026, 12, 13, 12);
@@ -124,14 +143,26 @@ void main() {
     });
 
     test('cooldown length: retry-after, daily limits, default', () {
-      expect(ModelRouter.cooldownFor(QuotaException('x', retryAfter: const Duration(seconds: 30))),
-          const Duration(seconds: 30));
-      expect(ModelRouter.cooldownFor(QuotaException('x'), now: DateTime.utc(2026, 1, 1, 22)),
-          const Duration(minutes: 15));
       expect(
-          ModelRouter.cooldownFor(QuotaException('free-models-per-day limit; requests per day'),
-              now: DateTime.utc(2026, 1, 1, 22)),
-          const Duration(hours: 2));
+        ModelRouter.cooldownFor(
+          QuotaException('x', retryAfter: const Duration(seconds: 30)),
+        ),
+        const Duration(seconds: 30),
+      );
+      expect(
+        ModelRouter.cooldownFor(
+          QuotaException('x'),
+          now: DateTime.utc(2026, 1, 1, 22),
+        ),
+        const Duration(minutes: 15),
+      );
+      expect(
+        ModelRouter.cooldownFor(
+          QuotaException('free-models-per-day limit; requests per day'),
+          now: DateTime.utc(2026, 1, 1, 22),
+        ),
+        const Duration(hours: 2),
+      );
     });
   });
 
@@ -164,7 +195,9 @@ void main() {
   group('leader', () {
     test('verdict parsing is lenient', () {
       expect(Leader.parseVerdict(verdictJson('approve')).approved, isTrue);
-      final v = Leader.parseVerdict('Sure!\n${verdictJson('changes', issue: 'bug')}');
+      final v = Leader.parseVerdict(
+        'Sure!\n${verdictJson('changes', issue: 'bug')}',
+      );
       expect(v.approved, isFalse);
       expect(v.issues.single.file, 'a.dart');
       expect(v.feedbackForWorker(), contains('a.dart: bug'));
@@ -173,41 +206,61 @@ void main() {
       expect(Leader.parseVerdict('looks fine to me').approved, isTrue);
     });
 
-    test('fails over to the next leader on quota errors and reports it', () async {
-      final failed = <String>[];
-      final first = FakeLlm([quota()], id: 'l1', label: 'L1');
-      final second = FakeLlm([
-        [const TextChunk('plan!')],
-      ], id: 'l2', label: 'L2');
-      final leader = Leader([first, second], onFailure: (id, e) => failed.add(id));
-      final r = await leader.ask('sys', 'user');
-      expect(r.text, 'plan!');
-      expect(r.providerId, 'l2');
-      expect(failed, ['l1']);
-    });
+    test(
+      'fails over to the next leader on quota errors and reports it',
+      () async {
+        final failed = <String>[];
+        final first = FakeLlm([quota()], id: 'l1', label: 'L1');
+        final second = FakeLlm(
+          [
+            [const TextChunk('plan!')],
+          ],
+          id: 'l2',
+          label: 'L2',
+        );
+        final leader = Leader([
+          first,
+          second,
+        ], onFailure: (id, e) => failed.add(id));
+        final r = await leader.ask('sys', 'user');
+        expect(r.text, 'plan!');
+        expect(r.providerId, 'l2');
+        expect(failed, ['l1']);
+      },
+    );
 
     test('all leaders failing raises LeaderUnavailable', () async {
-      final leader = Leader([FakeLlm([quota()])]);
-      await expectLater(leader.ask('s', 'u'), throwsA(isA<LeaderUnavailable>()));
+      final leader = Leader([
+        FakeLlm([quota()]),
+      ]);
+      await expectLater(
+        leader.ask('s', 'u'),
+        throwsA(isA<LeaderUnavailable>()),
+      );
     });
   });
 
   group('orchestrator', () {
-    TurnOrchestrator make(FakeLlm worker, Leader? leader,
-        {int commits = 1, int rounds = 2, Leader? debugger, int debugRounds = 1}) =>
-        TurnOrchestrator(
-          worker: workerLoop(worker),
-          leader: leader,
-          maxReviewRounds: rounds,
-          debugger: debugger,
-          maxDebugRounds: debugRounds,
-          languageName: 'English',
-          repoName: 'me/app',
-          tree: 'tree',
-          notes: '',
-          commitsThisTurn: () => commits,
-          fetchDiff: () async => 'diff',
-        );
+    TurnOrchestrator make(
+      FakeLlm worker,
+      Leader? leader, {
+      int commits = 1,
+      int rounds = 2,
+      Leader? debugger,
+      int debugRounds = 1,
+    }) => TurnOrchestrator(
+      worker: workerLoop(worker),
+      leader: leader,
+      maxReviewRounds: rounds,
+      debugger: debugger,
+      maxDebugRounds: debugRounds,
+      languageName: 'English',
+      repoName: 'me/app',
+      tree: 'tree',
+      notes: '',
+      commitsThisTurn: () => commits,
+      fetchDiff: () async => 'diff',
+    );
 
     test('outcome reports approvals so auto-merge can decide', () async {
       TurnOutcome? out;
@@ -220,16 +273,52 @@ void main() {
         );
       }
 
-      await go(make(FakeLlm([[const TextChunk('d')]]), Leader([FakeLlm([[const TextChunk('p')], [TextChunk(verdictJson('approve'))]])])));
+      await go(
+        make(
+          FakeLlm([
+            [const TextChunk('d')],
+          ]),
+          Leader([
+            FakeLlm([
+              [const TextChunk('p')],
+              [TextChunk(verdictJson('approve'))],
+            ]),
+          ]),
+        ),
+      );
       expect(out!.allApproved, isTrue);
-      await go(make(FakeLlm([[const TextChunk('d')]]), null));
+      await go(
+        make(
+          FakeLlm([
+            [const TextChunk('d')],
+          ]),
+          null,
+        ),
+      );
       expect(out!.allApproved, isFalse);
-      await go(make(
-          FakeLlm([[const TextChunk('d')]]),
-          Leader([FakeLlm([[const TextChunk('p')], [TextChunk(verdictJson('approve'))]])]),
-          debugger: Leader([FakeLlm([[TextChunk(verdictJson('changes', issue: 'b'))]])]),
-          debugRounds: 0));
-      expect(out!.allApproved, isTrue); // debug off (0 rounds): leader alone decides
+      await go(
+        make(
+          FakeLlm([
+            [const TextChunk('d')],
+          ]),
+          Leader([
+            FakeLlm([
+              [const TextChunk('p')],
+              [TextChunk(verdictJson('approve'))],
+            ]),
+          ]),
+          debugger: Leader([
+            FakeLlm([
+              [TextChunk(verdictJson('changes', issue: 'b'))],
+            ]),
+          ]),
+          debugRounds: 0,
+        ),
+      );
+      expect(
+        out!.allApproved,
+        isTrue,
+      ); // debug off (0 rounds): leader alone decides
     });
 
     Future<List<ChatMessage>> run(TurnOrchestrator o) async {
@@ -255,40 +344,61 @@ void main() {
       final w = FakeLlm([
         [const TextChunk('implemented')],
       ]);
-      final lead = FakeLlm([
-        [const TextChunk('1. do it')],
-        [TextChunk(verdictJson('approve'))],
-      ], id: 'lead', label: 'Lead');
+      final lead = FakeLlm(
+        [
+          [const TextChunk('1. do it')],
+          [TextChunk(verdictJson('approve'))],
+        ],
+        id: 'lead',
+        label: 'Lead',
+      );
       final h = await run(make(w, Leader([lead])));
       expect(lead.calls, 2);
-      final notes = h.where((m) => m.role == ChatRole.note).map((m) => m.text).toList();
+      final notes = h
+          .where((m) => m.role == ChatRole.note)
+          .map((m) => m.text)
+          .toList();
       expect(notes.first, contains('1. do it'));
       expect(notes.last, startsWith('✅'));
     });
 
-    test('debug reviewer runs after the leader and can send the worker back', () async {
-      final w = FakeLlm([
-        [const TextChunk('v1')],
-        [const TextChunk('v2')],
-      ]);
-      final lead = FakeLlm([
-        [const TextChunk('plan')],
-        [TextChunk(verdictJson('approve'))],
-        [TextChunk(verdictJson('approve'))],
-      ], id: 'lead', label: 'Lead');
-      final dbg = FakeLlm([
-        [TextChunk(verdictJson('changes', issue: 'null crash'))],
-        [TextChunk(verdictJson('approve'))],
-      ], id: 'dbg', label: 'Dbg');
-      final h = await run(make(w, Leader([lead]), debugger: Leader([dbg])));
-      expect(dbg.calls, 2);
-      expect(lead.calls, 3);
-      expect(w.calls, 2);
-      final notes = h.where((m) => m.role == ChatRole.note).map((m) => m.text).toList();
-      expect(notes.any((n) => n.startsWith('🐞🔁')), isTrue);
-      expect(notes.last, startsWith('🐞✅'));
-      expect(h.any((m) => m.text.startsWith('DEBUG REVIEW')), isTrue);
-    });
+    test(
+      'debug reviewer runs after the leader and can send the worker back',
+      () async {
+        final w = FakeLlm([
+          [const TextChunk('v1')],
+          [const TextChunk('v2')],
+        ]);
+        final lead = FakeLlm(
+          [
+            [const TextChunk('plan')],
+            [TextChunk(verdictJson('approve'))],
+            [TextChunk(verdictJson('approve'))],
+          ],
+          id: 'lead',
+          label: 'Lead',
+        );
+        final dbg = FakeLlm(
+          [
+            [TextChunk(verdictJson('changes', issue: 'null crash'))],
+            [TextChunk(verdictJson('approve'))],
+          ],
+          id: 'dbg',
+          label: 'Dbg',
+        );
+        final h = await run(make(w, Leader([lead]), debugger: Leader([dbg])));
+        expect(dbg.calls, 2);
+        expect(lead.calls, 3);
+        expect(w.calls, 2);
+        final notes = h
+            .where((m) => m.role == ChatRole.note)
+            .map((m) => m.text)
+            .toList();
+        expect(notes.any((n) => n.startsWith('🐞🔁')), isTrue);
+        expect(notes.last, startsWith('🐞✅'));
+        expect(h.any((m) => m.text.startsWith('DEBUG REVIEW')), isTrue);
+      },
+    );
 
     test('debug rounds are capped', () async {
       final w = FakeLlm([
@@ -304,56 +414,70 @@ void main() {
       expect(h.last.text, startsWith('🐞⚠️'));
     });
 
-    test('plan reaches the worker system prompt, notes are never sent to models', () async {
-      final w = FakeLlm([
-        [const TextChunk('ok')],
-      ]);
-      String? seenSystem;
-      final spy = _SpyLlm(w, (s) => seenSystem = s);
-      final o = TurnOrchestrator(
-        worker: AgentLoop(
-          providers: [spy],
-          executor: ToolExecutor(
-            github: GitHubService(dioWith(FakeAdapter((o) => jsonBody({})))),
-            repo: repo,
-            state: SessionState(),
-            notes: _Notes(),
+    test(
+      'plan reaches the worker system prompt, notes are never sent to models',
+      () async {
+        final w = FakeLlm([
+          [const TextChunk('ok')],
+        ]);
+        String? seenSystem;
+        final spy = _SpyLlm(w, (s) => seenSystem = s);
+        final o = TurnOrchestrator(
+          worker: AgentLoop(
+            providers: [spy],
+            executor: ToolExecutor(
+              github: GitHubService(dioWith(FakeAdapter((o) => jsonBody({})))),
+              repo: repo,
+              state: SessionState(),
+              notes: _Notes(),
+            ),
+            tools: workerTools,
           ),
-          tools: workerTools,
-        ),
-        leader: Leader([
-          FakeLlm([
-            [const TextChunk('PLAN-XYZ')],
-          ])
-        ]),
-        languageName: 'English',
-        repoName: 'r',
-        tree: 't',
-        notes: '',
-        commitsThisTurn: () => 0,
-        fetchDiff: () async => '',
-      );
-      await run(o);
-      expect(seenSystem, contains('PLAN-XYZ'));
-      expect(w.seen.single.any((m) => m.role == ChatRole.note), isFalse);
-    });
+          leader: Leader([
+            FakeLlm([
+              [const TextChunk('PLAN-XYZ')],
+            ]),
+          ]),
+          languageName: 'English',
+          repoName: 'r',
+          tree: 't',
+          notes: '',
+          commitsThisTurn: () => 0,
+          fetchDiff: () async => '',
+        );
+        await run(o);
+        expect(seenSystem, contains('PLAN-XYZ'));
+        expect(w.seen.single.any((m) => m.role == ChatRole.note), isFalse);
+      },
+    );
 
-    test('changes requested: feedback goes to the worker, then approval', () async {
-      final w = FakeLlm([
-        [const TextChunk('v1')],
-        [const TextChunk('v2')],
-      ]);
-      final lead = FakeLlm([
-        [const TextChunk('plan')],
-        [TextChunk(verdictJson('changes', issue: 'null check'))],
-        [TextChunk(verdictJson('approve'))],
-      ]);
-      final h = await run(make(w, Leader([lead])));
-      expect(lead.calls, 3);
-      expect(w.calls, 2);
-      expect(h.any((m) => m.role == ChatRole.user && m.text.contains('LEADER REVIEW')), isTrue);
-      expect(h.where((m) => m.role == ChatRole.note).last.text, startsWith('✅'));
-    });
+    test(
+      'changes requested: feedback goes to the worker, then approval',
+      () async {
+        final w = FakeLlm([
+          [const TextChunk('v1')],
+          [const TextChunk('v2')],
+        ]);
+        final lead = FakeLlm([
+          [const TextChunk('plan')],
+          [TextChunk(verdictJson('changes', issue: 'null check'))],
+          [TextChunk(verdictJson('approve'))],
+        ]);
+        final h = await run(make(w, Leader([lead])));
+        expect(lead.calls, 3);
+        expect(w.calls, 2);
+        expect(
+          h.any(
+            (m) => m.role == ChatRole.user && m.text.contains('LEADER REVIEW'),
+          ),
+          isTrue,
+        );
+        expect(
+          h.where((m) => m.role == ChatRole.note).last.text,
+          startsWith('✅'),
+        );
+      },
+    );
 
     test('review rounds are capped', () async {
       final w = FakeLlm([
@@ -361,7 +485,8 @@ void main() {
       ]);
       final lead = FakeLlm([
         [const TextChunk('plan')],
-        for (var i = 0; i < 5; i++) [TextChunk(verdictJson('changes', issue: 'bad'))],
+        for (var i = 0; i < 5; i++)
+          [TextChunk(verdictJson('changes', issue: 'bad'))],
       ]);
       final h = await run(make(w, Leader([lead]), rounds: 1));
       expect(w.calls, 2); // initial + one fix round
@@ -385,9 +510,19 @@ void main() {
       final w = FakeLlm([
         [const TextChunk('done')],
       ]);
-      final h = await run(make(w, Leader([FakeLlm([quota()])])));
+      final h = await run(
+        make(
+          w,
+          Leader([
+            FakeLlm([quota()]),
+          ]),
+        ),
+      );
       expect(h.last.text, 'done');
-      expect(h.any((m) => m.role == ChatRole.note && m.text.startsWith('⚠️')), isTrue);
+      expect(
+        h.any((m) => m.role == ChatRole.note && m.text.startsWith('⚠️')),
+        isTrue,
+      );
     });
   });
 }
@@ -408,6 +543,10 @@ class _SpyLlm implements LlmProvider {
     required List<ToolSpec> tools,
   }) {
     onSystem(systemPrompt);
-    return inner.stream(systemPrompt: systemPrompt, messages: messages, tools: tools);
+    return inner.stream(
+      systemPrompt: systemPrompt,
+      messages: messages,
+      tools: tools,
+    );
   }
 }

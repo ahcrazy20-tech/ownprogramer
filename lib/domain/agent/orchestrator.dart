@@ -6,7 +6,11 @@ import 'leader.dart';
 
 /// What the reviewers concluded at the end of a turn (null = did not run).
 class TurnOutcome {
-  const TurnOutcome({this.leaderApproved, this.debugApproved, this.debugExpected = false});
+  const TurnOutcome({
+    this.leaderApproved,
+    this.debugApproved,
+    this.debugExpected = false,
+  });
   final bool? leaderApproved;
   final bool? debugApproved;
   final bool debugExpected;
@@ -27,6 +31,8 @@ class TurnOrchestrator {
     this.maxReviewRounds = 2,
     this.debugger,
     this.maxDebugRounds = 1,
+    this.comparer,
+    this.onLesson,
     required this.languageName,
     required this.repoName,
     required this.tree,
@@ -42,6 +48,12 @@ class TurnOrchestrator {
   /// Optional third role: a bug-hunting reviewer that runs after the leader.
   final Leader? debugger;
   final int maxDebugRounds;
+
+  /// Optional second planner: its plan competes with the leader's.
+  final Leader? comparer;
+
+  /// Called with a short lesson learned (review findings) for repo memory.
+  final void Function(String lesson)? onLesson;
   final String languageName;
   final String repoName;
   final String tree;
@@ -75,13 +87,37 @@ class TurnOrchestrator {
     if (lead != null) {
       try {
         final r = await lead.plan(
-            languageName: languageName,
-            repo: repoName,
-            tree: tree,
-            notes: notes,
-            request: request);
+          languageName: languageName,
+          repo: repoName,
+          tree: tree,
+          notes: notes,
+          request: request,
+        );
         plan = r.text;
-        note('🧭 ${r.label}\n\n$plan');
+        final cmp = comparer;
+        if (cmp != null) {
+          try {
+            final alt = await cmp.plan(
+              languageName: languageName,
+              repo: repoName,
+              tree: tree,
+              notes: notes,
+              request: request,
+            );
+            final pick = await lead.choosePlan(
+              languageName: languageName,
+              request: request,
+              planA: r.text,
+              planB: alt.text,
+            );
+            plan = pick.text;
+            note('⚖️ ${r.label} vs ${alt.label}\n\n$plan');
+          } on LeaderUnavailable {
+            note('🧭 ${r.label}\n\n$plan');
+          }
+        } else {
+          note('🧭 ${r.label}\n\n$plan');
+        }
       } on LeaderUnavailable catch (e) {
         // Leader quota is gone: do not spend more requests on it this turn.
         reviewEnabled = false;
@@ -93,9 +129,10 @@ class TurnOrchestrator {
     bool? leaderOk;
     bool? debugOk;
     TurnOutcome outcome() => TurnOutcome(
-        leaderApproved: leaderOk,
-        debugApproved: debugOk,
-        debugExpected: debugger != null && maxDebugRounds > 0);
+      leaderApproved: leaderOk,
+      debugApproved: debugOk,
+      debugExpected: debugger != null && maxDebugRounds > 0,
+    );
     var round = 0;
     var debugRound = 0;
     var debugEnabled = debugger != null && maxDebugRounds > 0;
@@ -119,29 +156,40 @@ class TurnOrchestrator {
         note('⚠️ ${e.message}');
         return outcome();
       }
-      final summary = history.lastWhere(
-          (m) => m.role == ChatRole.assistant && m.text.isNotEmpty,
-          orElse: () => ChatMessage(role: ChatRole.assistant)).text;
+      final summary = history
+          .lastWhere(
+            (m) => m.role == ChatRole.assistant && m.text.isNotEmpty,
+            orElse: () => ChatMessage(role: ChatRole.assistant),
+          )
+          .text;
 
       var feedback = false;
       if (lead != null && reviewEnabled) {
         try {
           final (verdict, reply) = await lead.review(
-              languageName: languageName,
-              request: request,
-              plan: plan,
-              workerSummary: summary,
-              diff: diff);
+            languageName: languageName,
+            request: request,
+            plan: plan,
+            workerSummary: summary,
+            diff: diff,
+          );
           leaderOk = verdict.approved;
           if (verdict.approved) {
             note('✅ ${reply.label}: ${verdict.summary}');
           } else {
-            final issues = verdict.issues.map((i) => '• ${i.file}: ${i.problem}').join('\n');
+            final issues = verdict.issues
+                .map((i) => '• ${i.file}: ${i.problem}')
+                .join('\n');
             if (round >= maxReviewRounds) {
               note('⚠️ ${reply.label}: ${verdict.summary}\n$issues');
             } else {
               round++;
-              note('🔁 ${reply.label} ($round/$maxReviewRounds): ${verdict.summary}\n$issues');
+              onLesson?.call(
+                'Review (${reply.label}): ${verdict.summary} $issues',
+              );
+              note(
+                '🔁 ${reply.label} ($round/$maxReviewRounds): ${verdict.summary}\n$issues',
+              );
               final fb = ChatMessage.user(verdict.feedbackForWorker());
               history.add(fb);
               onEvent(AgentMessageAdded(fb));
@@ -160,23 +208,34 @@ class TurnOrchestrator {
       if (dbg == null || !debugEnabled) return outcome();
       try {
         final (verdict, reply) = await dbg.debugReview(
-            languageName: languageName,
-            request: request,
-            workerSummary: summary,
-            diff: diff);
+          languageName: languageName,
+          request: request,
+          workerSummary: summary,
+          diff: diff,
+        );
         debugOk = verdict.approved;
         if (verdict.approved) {
           note('🐞✅ ${reply.label}: ${verdict.summary}');
           return outcome();
         }
-        final issues = verdict.issues.map((i) => '• ${i.file}: ${i.problem}').join('\n');
+        final issues = verdict.issues
+            .map((i) => '• ${i.file}: ${i.problem}')
+            .join('\n');
         if (debugRound >= maxDebugRounds) {
           note('🐞⚠️ ${reply.label}: ${verdict.summary}\n$issues');
           return outcome();
         }
         debugRound++;
-        note('🐞🔁 ${reply.label} ($debugRound/$maxDebugRounds): ${verdict.summary}\n$issues');
-        final fb = ChatMessage.user(verdict.feedbackForWorker().replaceFirst('LEADER REVIEW', 'DEBUG REVIEW'));
+        onLesson?.call('Debug review: ${verdict.summary} $issues');
+        note(
+          '🐞🔁 ${reply.label} ($debugRound/$maxDebugRounds): ${verdict.summary}\n$issues',
+        );
+        final fb = ChatMessage.user(
+          verdict.feedbackForWorker().replaceFirst(
+            'LEADER REVIEW',
+            'DEBUG REVIEW',
+          ),
+        );
         history.add(fb);
         onEvent(AgentMessageAdded(fb));
       } on LeaderUnavailable catch (e) {

@@ -21,7 +21,7 @@ class GitHubNotFoundException extends GitHubException {
 
 class RateLimitException extends GitHubException {
   RateLimitException(super.message, {this.resetAt, this.retryAfter})
-      : super(statusCode: 429);
+    : super(statusCode: 429);
   final DateTime? resetAt;
   final Duration? retryAfter;
 }
@@ -29,8 +29,10 @@ class RateLimitException extends GitHubException {
 /// Thrown when something tries to write to the default branch.
 class ProtectedBranchException extends AppException {
   ProtectedBranchException(String branch)
-      : super('Refusing to write to protected branch "$branch". '
-            'Create an ai/<task> branch first.');
+    : super(
+        'Refusing to write to protected branch "$branch". '
+        'Create an ai/<task> branch first.',
+      );
 }
 
 class LlmException extends AppException {

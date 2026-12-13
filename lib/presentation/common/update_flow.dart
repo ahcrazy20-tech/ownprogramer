@@ -8,8 +8,11 @@ import '../../data/update/update_service.dart';
 
 /// Checks GitHub Releases for a newer build and offers to download+install it.
 /// With [silent] nothing is shown unless an update exists.
-Future<void> checkForUpdates(BuildContext context, WidgetRef ref,
-    {bool silent = false}) async {
+Future<void> checkForUpdates(
+  BuildContext context,
+  WidgetRef ref, {
+  bool silent = false,
+}) async {
   final s = S.of(context);
   final messenger = ScaffoldMessenger.of(context);
   try {
@@ -26,7 +29,9 @@ Future<void> checkForUpdates(BuildContext context, WidgetRef ref,
       builder: (_) => _UpdateDialog(update: update),
     );
   } on AppException catch (e) {
-    if (!silent) messenger.showSnackBar(SnackBar(content: Text(s.error(e.message))));
+    if (!silent) {
+      messenger.showSnackBar(SnackBar(content: Text(s.error(e.message))));
+    }
   } catch (_) {
     // Silent checks never bother the user (e.g. offline).
   }
@@ -89,12 +94,17 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
             Text(s.downloading),
           ],
           if (_error != null)
-            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
         ],
       ),
       actions: [
         TextButton(
-            onPressed: busy ? null : () => Navigator.of(context).pop(), child: Text(s.later)),
+          onPressed: busy ? null : () => Navigator.of(context).pop(),
+          child: Text(s.later),
+        ),
         FilledButton(onPressed: busy ? null : _go, child: Text(s.download)),
       ],
     );

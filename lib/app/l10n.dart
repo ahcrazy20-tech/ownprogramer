@@ -29,44 +29,99 @@ class S {
   // Onboarding
   String get welcome => _t('أهلاً بيك في RepoPilot', 'Welcome to RepoPilot');
   String get welcomeSub => _t(
-      'اتكلم مع الذكاء الاصطناعي وخليه يعدّل الكود في ريبوهات GitHub بتاعتك من الموبايل.',
-      'Chat with AI that edits your GitHub repos from your phone.');
-  String get githubToken => _t('GitHub Personal Access Token', 'GitHub Personal Access Token');
+    'اتكلم مع الذكاء الاصطناعي وخليه يعدّل الكود في ريبوهات GitHub بتاعتك من الموبايل.',
+    'Chat with AI that edits your GitHub repos from your phone.',
+  );
+  String get githubToken =>
+      _t('GitHub Personal Access Token', 'GitHub Personal Access Token');
   String get githubTokenHelp => _t(
-      'اعمل Fine-grained token بصلاحيات Read/Write على: Contents, Pull requests, Actions, Workflows (و Metadata للقراءة). بيتخزن مشفّر على جهازك بس.',
-      'Create a fine-grained token with Read/Write on: Contents, Pull requests, Actions, Workflows (plus Metadata read). It is stored encrypted on this device only.');
-  String get createToken => _t('إنشاء Token من GitHub', 'Create token on GitHub');
-  String get aiKeys => _t('مفاتيح الذكاء الاصطناعي (اختياري دلوقتي)', 'AI keys (optional for now)');
+    'اعمل Fine-grained token بصلاحيات Read/Write على: Contents, Pull requests, Actions, Workflows (و Metadata للقراءة). بيتخزن مشفّر على جهازك بس.',
+    'Create a fine-grained token with Read/Write on: Contents, Pull requests, Actions, Workflows (plus Metadata read). It is stored encrypted on this device only.',
+  );
+  String get createToken =>
+      _t('إنشاء Token من GitHub', 'Create token on GitHub');
+  String get aiKeys => _t(
+    'مفاتيح الذكاء الاصطناعي (اختياري دلوقتي)',
+    'AI keys (optional for now)',
+  );
   String get aiKeysHelp => _t(
-      'ممكن تضيفها بعدين من الإعدادات. مفتاح Gemini المجاني من Google AI Studio كفاية للبداية.',
-      'You can add these later in Settings. A free Gemini key from Google AI Studio is enough to start.');
-  String get geminiKey => _t('مفتاح Gemini (AI Studio)', 'Gemini API key (AI Studio)');
+    'ممكن تضيفها بعدين من الإعدادات. مفتاح Gemini المجاني من Google AI Studio كفاية للبداية.',
+    'You can add these later in Settings. A free Gemini key from Google AI Studio is enough to start.',
+  );
+  String get geminiKey =>
+      _t('مفتاح Gemini (AI Studio)', 'Gemini API key (AI Studio)');
   String get xaiKey => _t('مفتاح xAI Grok', 'xAI Grok API key');
   String get openrouterKey => _t('مفتاح OpenRouter', 'OpenRouter API key');
+  String get testFirst =>
+      _t('اختبر قبل ما تفتح PR', 'Test before opening a PR');
+  String get testFirstHelp => _t(
+    'العامل يكتب اختبارات ولا يفتح الـ PR إلا بعد نجاح الـ CI على الفرع.',
+    'The worker writes tests and only opens the PR after CI passes on the branch.',
+  );
+  String get compareModel =>
+      _t('مقارنة موديلين (للمهام الصعبة)', 'Compare two models (hard tasks)');
+  String get compareModelHelp => _t(
+    'موديل ثانٍ يقترح خطة والقائد يختار الأفضل قبل التنفيذ. يستهلك طلبين زيادة.',
+    'A second model proposes a plan and the leader picks the better one. Costs 2 extra requests.',
+  );
+  String get usageDashboard => _t('لوحة الاستهلاك', 'Usage dashboard');
+  String get templates => _t('قوالب المهام', 'Task templates');
+  String get attachImage => _t('إرفاق صورة/لقطة شاشة', 'Attach a screenshot');
+  String get imageHint => _t(
+    'الصور تحتاج موديل يدعمها مثل Gemini.',
+    'Images need a vision model such as Gemini.',
+  );
+  String queuedN(int n) => _t('في الطابور: $n', 'Queued: $n');
+  String get queueHint => _t(
+    'اكتب مهمة تانية وهتتنفذ بعد الحالية',
+    'Type another task; it runs after the current one',
+  );
+  String get rollback => _t('تراجع عن الدمج', 'Roll back merge');
+  String get rollbackConfirm => _t(
+    'هيتفتح PR يعكس الدمج ده. تكمل؟',
+    'This opens a PR that reverts the merge. Continue?',
+  );
+  String get rollbackOpened => _t(
+    'اتفتح PR التراجع. ادمجه لإتمام التراجع.',
+    'Revert PR opened. Merge it to finish the rollback.',
+  );
   String get autoMerge => _t('دمج تلقائي', 'Auto-merge');
   String get autoMergeHelp => _t(
-      'يدمج التطبيق الـ PR وحده بعد نجاح الـ CI وموافقة القائد (والمراجع لو مفعّل). أي فشل يوقفه ويسألك.',
-      'Merges the PR by itself once CI passes and the leader (and debug reviewer, if on) approve. Any failure stops and asks you.');
+    'يدمج التطبيق الـ PR وحده بعد نجاح الـ CI وموافقة القائد (والمراجع لو مفعّل). أي فشل يوقفه ويسألك.',
+    'Merges the PR by itself once CI passes and the leader (and debug reviewer, if on) approve. Any failure stops and asks you.',
+  );
   String prBarTitle(int n) => _t('طلب الدمج #$n', 'Pull request #$n');
   String get mergeNow => _t('دمج الآن', 'Merge now');
   String get mergedOk => _t('تم الدمج ✅', 'Merged ✅');
   String get ciWaiting => _t('بانتظار الـ CI', 'Waiting for CI');
-  String get autoMergeWaiting => _t('دمج تلقائي: بانتظار نجاح الـ CI…', 'Auto-merge: waiting for CI…');
-  String autoMergeDone(int n) => _t('✅ تم دمج PR #$n تلقائياً.', '✅ PR #$n merged automatically.');
-  String autoMergeStopped(String why) => _t('⛔ الدمج التلقائي توقف: $why. ادمج يدوياً من الزر لو تحب.', '⛔ Auto-merge stopped: $why. Merge manually with the button if you like.');
-  String get whyNoApproval => _t('القائد أو المراجع لم يوافق', 'the leader or reviewer did not approve');
+  String get autoMergeWaiting =>
+      _t('دمج تلقائي: بانتظار نجاح الـ CI…', 'Auto-merge: waiting for CI…');
+  String autoMergeDone(int n) =>
+      _t('✅ تم دمج PR #$n تلقائياً.', '✅ PR #$n merged automatically.');
+  String autoMergeStopped(String why) => _t(
+    '⛔ الدمج التلقائي توقف: $why. ادمج يدوياً من الزر لو تحب.',
+    '⛔ Auto-merge stopped: $why. Merge manually with the button if you like.',
+  );
+  String get whyNoApproval => _t(
+    'القائد أو المراجع لم يوافق',
+    'the leader or reviewer did not approve',
+  );
   String get whyCiFailed => _t('الـ CI فشل', 'CI failed');
   String get whyCiTimeout => _t('الـ CI تأخر كثيراً', 'CI took too long');
-  String get whyNotMergeable => _t('الـ PR لا يمكن دمجه (تعارض؟)', 'the PR cannot be merged (conflict?)');
+  String get whyNotMergeable =>
+      _t('الـ PR لا يمكن دمجه (تعارض؟)', 'the PR cannot be merged (conflict?)');
   String get sambanovaKey => _t('مفتاح SambaNova', 'SambaNova API key');
   String get keySlot => _t('خانة المفتاح', 'Key slot');
   String keyN(String n) => _t('المفتاح $n', 'Key $n');
   String get addKeySlot => _t('+ إضافة مفتاح جديد', '+ Add another key');
-  String get debugReviewer => _t('مراجع الأخطاء (اختياري)', 'Debug reviewer (optional)');
+  String get debugReviewer =>
+      _t('مراجع الأخطاء (اختياري)', 'Debug reviewer (optional)');
   String get debugReviewerHelp => _t(
-      'نموذج ثالث بمفتاحه الخاص يراجع بحثاً عن الأخطاء بعد القائد. كل جولة تستهلك طلباً.',
-      'A third model with its own key hunts for bugs after the leader. Each round costs a request.');
-  String debugRounds(int n) => _t('جولات إصلاح المراجع: $n', 'Debug fix rounds: $n');
+    'نموذج ثالث بمفتاحه الخاص يراجع بحثاً عن الأخطاء بعد القائد. كل جولة تستهلك طلباً.',
+    'A third model with its own key hunts for bugs after the leader. Each round costs a request.',
+  );
+  String debugRounds(int n) =>
+      _t('جولات إصلاح المراجع: $n', 'Debug fix rounds: $n');
   String get mistralKey => _t('مفتاح Mistral', 'Mistral API key');
   String get continueBtn => _t('كمّل', 'Continue');
   String get signingIn => _t('بتأكد من الـ Token...', 'Verifying token...');
@@ -90,8 +145,9 @@ class S {
   // Chat
   String get typeMessage => _t('اكتب مهمتك...', 'Describe your task...');
   String get emptyChatHint => _t(
-      'اطلب أي تعديل: "ضيف شاشة إعدادات"، "اصلح الـ build"، "اشرحلي هيكل المشروع".\nمش هيتكتب أي حاجة على الفرع الرئيسي، كل مهمة ليها فرع و PR.',
-      'Ask for anything: "add a settings screen", "fix the build", "explain this repo".\nNothing is written to the default branch; every task gets its own branch and PR.');
+    'اطلب أي تعديل: "ضيف شاشة إعدادات"، "اصلح الـ build"، "اشرحلي هيكل المشروع".\nمش هيتكتب أي حاجة على الفرع الرئيسي، كل مهمة ليها فرع و PR.',
+    'Ask for anything: "add a settings screen", "fix the build", "explain this repo".\nNothing is written to the default branch; every task gets its own branch and PR.',
+  );
   String get stop => _t('إيقاف', 'Stop');
   String get thinking => _t('بيفكر...', 'Thinking...');
   String get running => _t('بينفّذ', 'Running');
@@ -100,15 +156,24 @@ class S {
   String get approvalTitle => _t('مراجعة التعديلات', 'Review changes');
   String commitTo(String b) => _t('Commit على الفرع $b', 'Commit to $b');
   String filesCount(int n) => _t('$n ملف', '$n file(s)');
-  String get riskyTitle => _t('تعديل حساس، راجعه كويس', 'Sensitive change, review carefully');
+  String get riskyTitle =>
+      _t('تعديل حساس، راجعه كويس', 'Sensitive change, review carefully');
   String get understand => _t('فاهم وموافق', 'I understand and agree');
   String reason(String k) => switch (k) {
-        'deletesFiles' => _t('بيمسح ملفات', 'Deletes files'),
-        'manyFiles' => _t('عدد ملفات كبير', 'Touches many files'),
-        'largeChange' => _t('تعديل كبير جداً', 'Very large change'),
-        'touchesWorkflows' => _t('بيعدّل ملفات CI/Actions', 'Modifies CI workflows'),
-        _ => k,
-      };
+    'deletesFiles' => _t('بيمسح ملفات', 'Deletes files'),
+    'manyFiles' => _t('عدد ملفات كبير', 'Touches many files'),
+    'largeChange' => _t('تعديل كبير جداً', 'Very large change'),
+    'unrelatedFiles' => _t(
+      'بيعدّل ملفات ما قراهاش ولا في الخطة',
+      'Edits files it never read or planned',
+    ),
+    'rewritesFile' => _t('بيعيد كتابة معظم ملف', 'Rewrites most of a file'),
+    'touchesWorkflows' => _t(
+      'بيعدّل ملفات CI/Actions',
+      'Modifies CI workflows',
+    ),
+    _ => k,
+  };
   String get newFile => _t('جديد', 'new');
   String get deletedFile => _t('محذوف', 'deleted');
   String get args => _t('المدخلات', 'Arguments');
@@ -118,37 +183,51 @@ class S {
   String get clearChat => _t('مسح المحادثة', 'Clear chat');
   String get repoNotes => _t('ملاحظات الريبو', 'Repo notes');
   String get repoNotesHint => _t(
-      'معلومات دايمة عن المشروع (اللغة، أوامر البناء، قواعد). بتتبعت للموديل مع كل رسالة.',
-      'Durable facts about this project (stack, build commands, rules). Sent with every request.');
-  String switchedModel(String m) => _t('اتحوّل لموديل بديل: $m', 'Switched to fallback: $m');
-  String get quotaTitle => _t('خلصت الحصة أو في ضغط (429)', 'Quota exhausted or rate limited (429)');
+    'معلومات دايمة عن المشروع (اللغة، أوامر البناء، قواعد). بتتبعت للموديل مع كل رسالة.',
+    'Durable facts about this project (stack, build commands, rules). Sent with every request.',
+  );
+  String switchedModel(String m) =>
+      _t('اتحوّل لموديل بديل: $m', 'Switched to fallback: $m');
+  String get quotaTitle =>
+      _t('خلصت الحصة أو في ضغط (429)', 'Quota exhausted or rate limited (429)');
   String get quotaHelp => _t(
-      'جرّب موديل تاني أو اختار موديل بديل تلقائي من الإعدادات.',
-      'Try another model, or set an automatic fallback model in Settings.');
+    'جرّب موديل تاني أو اختار موديل بديل تلقائي من الإعدادات.',
+    'Try another model, or set an automatic fallback model in Settings.',
+  );
   String get switchModel => _t('غيّر الموديل', 'Switch model');
-  String get budgetReached => _t('وصلت للحد الأقصى للتوكنز في المحادثة دي', 'Token budget for this chat reached');
-  String get raiseBudget => _t('زوّد الحد من الإعدادات أو امسح المحادثة.', 'Raise the budget in Settings or clear the chat.');
-  String limitReached(int n) => _t('وصل للحد الأقصى ($n استدعاء أداة). تكمّل؟', 'Reached the $n tool-call limit. Continue?');
+  String get budgetReached => _t(
+    'وصلت للحد الأقصى للتوكنز في المحادثة دي',
+    'Token budget for this chat reached',
+  );
+  String get raiseBudget => _t(
+    'زوّد الحد من الإعدادات أو امسح المحادثة.',
+    'Raise the budget in Settings or clear the chat.',
+  );
+  String limitReached(int n) => _t(
+    'وصل للحد الأقصى ($n استدعاء أداة). تكمّل؟',
+    'Reached the $n tool-call limit. Continue?',
+  );
   String get continueWork => _t('كمّل', 'Continue');
-  String get voiceUnavailable => _t('الإدخال الصوتي مش متاح', 'Voice input unavailable');
+  String get voiceUnavailable =>
+      _t('الإدخال الصوتي مش متاح', 'Voice input unavailable');
   String get listening => _t('بسمعك...', 'Listening...');
   String get branchLabel => _t('الفرع', 'Branch');
   String get toolListFiles => _t('عرض الملفات', 'List files');
   String toolTitle(String name) => switch (name) {
-        'list_files' => _t('عرض الملفات', 'List files'),
-        'read_file' => _t('قراءة ملف', 'Read file'),
-        'search_code' => _t('بحث في الكود', 'Search code'),
-        'create_or_update_files' => _t('كتابة ملفات', 'Write files'),
-        'delete_file' => _t('حذف ملف', 'Delete file'),
-        'create_branch' => _t('إنشاء فرع', 'Create branch'),
-        'open_pull_request' => _t('فتح Pull Request', 'Open pull request'),
-        'list_workflows' => _t('عرض الـ workflows', 'List workflows'),
-        'run_workflow' => _t('تشغيل workflow', 'Run workflow'),
-        'get_run_status' => _t('حالة التشغيل', 'Run status'),
-        'get_run_logs' => _t('لوج التشغيل', 'Run logs'),
-        'remember' => _t('حفظ ملاحظة', 'Save note'),
-        _ => name,
-      };
+    'list_files' => _t('عرض الملفات', 'List files'),
+    'read_file' => _t('قراءة ملف', 'Read file'),
+    'search_code' => _t('بحث في الكود', 'Search code'),
+    'create_or_update_files' => _t('كتابة ملفات', 'Write files'),
+    'delete_file' => _t('حذف ملف', 'Delete file'),
+    'create_branch' => _t('إنشاء فرع', 'Create branch'),
+    'open_pull_request' => _t('فتح Pull Request', 'Open pull request'),
+    'list_workflows' => _t('عرض الـ workflows', 'List workflows'),
+    'run_workflow' => _t('تشغيل workflow', 'Run workflow'),
+    'get_run_status' => _t('حالة التشغيل', 'Run status'),
+    'get_run_logs' => _t('لوج التشغيل', 'Run logs'),
+    'remember' => _t('حفظ ملاحظة', 'Save note'),
+    _ => name,
+  };
 
   // PRs & Actions
   String get pullRequests => _t('Pull Requests', 'Pull Requests');
@@ -156,10 +235,19 @@ class S {
   String get noPrs => _t('مفيش Pull Requests', 'No pull requests');
   String get noRuns => _t('مفيش تشغيلات', 'No workflow runs');
   String get merge => _t('دمج (Squash)', 'Merge (squash)');
-  String get mergeConfirm => _t('تدمج الـ PR ده في الفرع الرئيسي؟', 'Merge this PR into the default branch?');
+  String get mergeConfirm => _t(
+    'تدمج الـ PR ده في الفرع الرئيسي؟',
+    'Merge this PR into the default branch?',
+  );
   String get undo => _t('تراجع', 'Undo');
-  String get undoOpenConfirm => _t('هيتقفل الـ PR ويتمسح الفرع بتاعه. متأكد؟', 'This closes the PR and deletes its branch. Sure?');
-  String get undoMergedConfirm => _t('هيتفتح PR جديد بيرجّع التعديلات دي. متأكد؟', 'This opens a new PR that reverts these changes. Sure?');
+  String get undoOpenConfirm => _t(
+    'هيتقفل الـ PR ويتمسح الفرع بتاعه. متأكد؟',
+    'This closes the PR and deletes its branch. Sure?',
+  );
+  String get undoMergedConfirm => _t(
+    'هيتفتح PR جديد بيرجّع التعديلات دي. متأكد؟',
+    'This opens a new PR that reverts these changes. Sure?',
+  );
   String get openOnGitHub => _t('افتح على GitHub', 'Open on GitHub');
   String get changedFiles => _t('الملفات المتغيّرة', 'Changed files');
   String get runWorkflow => _t('شغّل workflow', 'Run workflow');
@@ -177,7 +265,11 @@ class S {
   String get ciPending => _t('شغال', 'Running');
   String get ciNone => _t('بدون فحوصات', 'No checks');
   String runState(String status, String? conclusion) {
-    if (status != 'completed') return status == 'queued' ? _t('في الانتظار', 'Queued') : _t('شغال', 'Running');
+    if (status != 'completed') {
+      return status == 'queued'
+          ? _t('في الانتظار', 'Queued')
+          : _t('شغال', 'Running');
+    }
     return switch (conclusion) {
       'success' => _t('نجح', 'Success'),
       'failure' => _t('فشل', 'Failed'),
@@ -186,13 +278,16 @@ class S {
       _ => conclusion ?? '-',
     };
   }
+
   String get done => _t('تم', 'Done');
   String get triggered => _t('اتبعت طلب التشغيل', 'Workflow triggered');
-  String get noWorkflows => _t('مفيش workflows قابلة للتشغيل اليدوي', 'No workflows found');
+  String get noWorkflows =>
+      _t('مفيش workflows قابلة للتشغيل اليدوي', 'No workflows found');
   String get revertOpened => _t('اتفتح PR للتراجع', 'Revert PR opened');
   String fixRunPrompt(int id, String name) => _t(
-      'التشغيل رقم $id ("$name") فشل. اقرا اللوج بتاعه، شوف السبب، اصلحه في فرع جديد، وافتح PR.',
-      'Workflow run $id ("$name") failed. Read its logs, find the cause, fix it on a new branch and open a PR.');
+    'التشغيل رقم $id ("$name") فشل. اقرا اللوج بتاعه، شوف السبب، اصلحه في فرع جديد، وافتح PR.',
+    'Workflow run $id ("$name") failed. Read its logs, find the cause, fix it on a new branch and open a PR.',
+  );
 
   // Settings
   String get language => _t('اللغة', 'Language');
@@ -201,65 +296,92 @@ class S {
   String get light => _t('فاتح', 'Light');
   String get system => _t('حسب الجهاز', 'System');
   String get defaultModel => _t('الموديل الافتراضي', 'Default model');
-  String get fallbackModel => _t('الموديل البديل (لو الحصة خلصت)', 'Fallback model (on quota errors)');
+  String get fallbackModel =>
+      _t('الموديل البديل (لو الحصة خلصت)', 'Fallback model (on quota errors)');
   String get models => _t('الموديلات والمفاتيح', 'Models & keys');
   String get apiKey => _t('مفتاح API', 'API key');
-  String get fetchModels => _t('هات الموديلات المتاحة للمفتاح', 'Fetch models for this key');
-  String chooseModelFor(String label) => _t('اختار موديل لـ $label', 'Choose a model for $label');
-  String get modelUnavailable => _t('الموديل ده مش متاح عند المزود. اختار موديل من القائمة.', 'This model is not available from the provider. Pick one from the list.');
+  String get fetchModels =>
+      _t('هات الموديلات المتاحة للمفتاح', 'Fetch models for this key');
+  String chooseModelFor(String label) =>
+      _t('اختار موديل لـ $label', 'Choose a model for $label');
+  String get modelUnavailable => _t(
+    'الموديل ده مش متاح عند المزود. اختار موديل من القائمة.',
+    'This model is not available from the provider. Pick one from the list.',
+  );
   String get autoRouter => _t('تلقائي (الراوتر الذكي)', 'Auto (smart router)');
   String get leaderBadge => _t('قائد+عامل', 'leader+worker');
   String get routing => _t('القائد والراوتر', 'Leader & router');
   String get smartRouting => _t('الراوتر الذكي', 'Smart router');
   String get smartRoutingHelp => _t(
-      'يختار العامل تلقائياً، يحوّل لو الحصة خلصت، ويفضّل الموديل اللي بينجح أكتر.',
-      'Picks the worker automatically, fails over on quota errors and prefers models that succeed more.');
+    'يختار العامل تلقائياً، يحوّل لو الحصة خلصت، ويفضّل الموديل اللي بينجح أكتر.',
+    'Picks the worker automatically, fails over on quota errors and prefers models that succeed more.',
+  );
   String get leaderMode => _t('وضع القائد والعامل', 'Leader & worker mode');
   String get leaderModeHelp => _t(
-      'موديل قوي يعمل الخطة ويراجع الـ diff (طلبين تقريباً لكل مهمة)، والعامل يعمل الشغل. بيتخطى المهام البسيطة.',
-      'A strong model plans and reviews the diff (about 2 requests per task); the worker does the steps. Simple questions skip it.');
-  String get leaderOrder => _t('ترتيب القادة (الأقوى أولاً)', 'Leader order (strongest first)');
+    'موديل قوي يعمل الخطة ويراجع الـ diff (طلبين تقريباً لكل مهمة)، والعامل يعمل الشغل. بيتخطى المهام البسيطة.',
+    'A strong model plans and reviews the diff (about 2 requests per task); the worker does the steps. Simple questions skip it.',
+  );
+  String get leaderOrder =>
+      _t('ترتيب القادة (الأقوى أولاً)', 'Leader order (strongest first)');
   String get workerOrder => _t('ترتيب العمال', 'Worker order');
-  String reviewRounds(int n) => _t('جولات إصلاح بعد المراجعة: $n', 'Fix rounds after review: $n');
-  String get dailyLimit => _t('حد الطلبات اليومي (0 = غير معروف)', 'Daily request limit (0 = unknown)');
+  String reviewRounds(int n) =>
+      _t('جولات إصلاح بعد المراجعة: $n', 'Fix rounds after review: $n');
+  String get dailyLimit => _t(
+    'حد الطلبات اليومي (0 = غير معروف)',
+    'Daily request limit (0 = unknown)',
+  );
   String usedToday(int n) => _t('استُخدم اليوم: $n', 'Used today: $n');
-  String get addModel => _t('أضف موديل تاني على نفس المفتاح', 'Add another model on this key');
+  String get addModel =>
+      _t('أضف موديل تاني على نفس المفتاح', 'Add another model on this key');
   String get removeModel => _t('احذف الموديل', 'Remove model');
-  String get notReady => _t('مش جاهز (ناقص مفتاح أو موديل)', 'not ready (missing key or model)');
+  String get notReady =>
+      _t('مش جاهز (ناقص مفتاح أو موديل)', 'not ready (missing key or model)');
   String get resetRouter => _t('تصفير ذاكرة الراوتر', 'Reset router memory');
   String get privacyWarn => _t(
-      'تنبيه خصوصية: موديلات OpenRouter المجانية وGemini المجاني وNVIDIA ممكن تسجل المدخلات. متستخدمهاش مع كود سري.',
-      'Privacy: free OpenRouter models, free Gemini and NVIDIA may log or train on inputs. Do not use them for secret code.');
+    'تنبيه خصوصية: موديلات OpenRouter المجانية وGemini المجاني وNVIDIA ممكن تسجل المدخلات. متستخدمهاش مع كود سري.',
+    'Privacy: free OpenRouter models, free Gemini and NVIDIA may log or train on inputs. Do not use them for secret code.',
+  );
   String get pickModel => _t('اختار موديل', 'Choose a model');
   String get searchModels => _t('ابحث في الموديلات', 'Search models');
-  String get noKeyToFetch => _t('اكتب المفتاح الأول أو احفظه', 'Enter or save the key first');
+  String get noKeyToFetch =>
+      _t('اكتب المفتاح الأول أو احفظه', 'Enter or save the key first');
   String modelsFound(int n) => _t('لقيت $n موديل', 'Found $n models');
   String contextLimit(String n) => _t('سياق $n', 'context $n');
   String get toolsYes => _t('بيدعم الأدوات', 'tools supported');
   String get toolsNo => _t('مش بيدعم الأدوات', 'no tool support');
   String get quotaNote => _t(
-      'الحصة الفعلية مش بتتاح من API عند Gemini، بتظهر هنا لو المزود بيبعتها.',
-      'Some providers (e.g. Gemini) do not expose quota through the API; limits show when the provider sends them.');
+    'الحصة الفعلية مش بتتاح من API عند Gemini، بتظهر هنا لو المزود بيبعتها.',
+    'Some providers (e.g. Gemini) do not expose quota through the API; limits show when the provider sends them.',
+  );
   String get keySaved => _t('المفتاح محفوظ', 'Key saved');
   String get keyMissing => _t('مفيش مفتاح', 'No key');
   String get modelName => _t('اسم الموديل', 'Model name');
   String get baseUrl => _t('Base URL', 'Base URL');
-  String get tokenBudget => _t('حد التوكنز لكل محادثة', 'Token budget per chat');
+  String get tokenBudget =>
+      _t('حد التوكنز لكل محادثة', 'Token budget per chat');
   String get unlimited => _t('بدون حد', 'Unlimited');
   String get usage => _t('الاستخدام', 'Usage');
   String get totalTokens => _t('إجمالي التوكنز', 'Total tokens');
   String get resetUsage => _t('تصفير العداد', 'Reset counters');
   String get notifications => _t('الإشعارات', 'Notifications');
   String get updates => _t('التحديثات', 'Updates');
-  String currentVersion(String v) => _t('النسخة الحالية: $v', 'Current version: $v');
+  String currentVersion(String v) =>
+      _t('النسخة الحالية: $v', 'Current version: $v');
   String get checkUpdates => _t('دوّر على تحديث', 'Check for updates');
   String get upToDate => _t('إنت على آخر نسخة', 'You are up to date');
-  String updateAvailable(String v) => _t('في تحديث جديد ($v)', 'Update available ($v)');
+  String updateAvailable(String v) =>
+      _t('في تحديث جديد ($v)', 'Update available ($v)');
   String get download => _t('نزّل وثبّت', 'Download & install');
   String get later => _t('بعدين', 'Later');
   String get downloading => _t('بينزّل...', 'Downloading...');
-  String get installPrompt => _t('هيفتح مثبّت أندرويد. لو طلب إذن "التثبيت من مصدر غير معروف" وافق عليه.', 'Android\'s installer will open. If asked, allow installing from this app.');
+  String get installPrompt => _t(
+    'هيفتح مثبّت أندرويد. لو طلب إذن "التثبيت من مصدر غير معروف" وافق عليه.',
+    'Android\'s installer will open. If asked, allow installing from this app.',
+  );
   String get signOut => _t('تسجيل الخروج', 'Sign out');
-  String get signOutConfirm => _t('هتتمسح كل المفاتيح من الجهاز. متأكد؟', 'This removes all stored keys from this device. Sure?');
+  String get signOutConfirm => _t(
+    'هتتمسح كل المفاتيح من الجهاز. متأكد؟',
+    'This removes all stored keys from this device. Sure?',
+  );
   String get about => _t('عن التطبيق', 'About');
 }

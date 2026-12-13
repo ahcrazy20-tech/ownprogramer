@@ -5,11 +5,13 @@ enum TaskTier { light, standard, hard }
 
 class TaskClassifier {
   static final _editVerbs = RegExp(
-      r'(add|create|implement|fix|change|update|refactor|rename|remove|delete|write|build|migrate|convert|make|ضيف|اضف|أضف|اعمل|انشئ|أنشئ|اصلح|أصلح|عدّل|عدل|غيّر|غير|احذف|امسح|اكتب|برمج|حوّل|حول|طوّر|طور|نفّذ|نفذ)',
-      caseSensitive: false);
+    r'(add|create|implement|fix|change|update|refactor|rename|remove|delete|write|build|migrate|convert|make|ضيف|اضف|أضف|اعمل|انشئ|أنشئ|اصلح|أصلح|عدّل|عدل|غيّر|غير|احذف|امسح|اكتب|برمج|حوّل|حول|طوّر|طور|نفّذ|نفذ)',
+    caseSensitive: false,
+  );
   static final _hardWords = RegExp(
-      r'(refactor|architecture|migrate|redesign|entire|whole|all files|multiple|security|performance|database|from scratch|اعادة هيكلة|إعادة هيكلة|هيكلة|كل الملفات|كامل|بالكامل|من الصفر|امان|أمان|اداء|أداء|قاعدة بيانات|شاشات|ميزة جديدة|feature)',
-      caseSensitive: false);
+    r'(refactor|architecture|migrate|redesign|entire|whole|all files|multiple|security|performance|database|from scratch|اعادة هيكلة|إعادة هيكلة|هيكلة|كل الملفات|كامل|بالكامل|من الصفر|امان|أمان|اداء|أداء|قاعدة بيانات|شاشات|ميزة جديدة|feature)',
+    caseSensitive: false,
+  );
 
   /// light = questions/explanations; hard = big or risky edits; else standard.
   static TaskTier classify(String text) {
@@ -49,7 +51,10 @@ class ModelRouter {
     DateTime? now,
   }) {
     final t = now ?? DateTime.now();
-    final usable = [for (final id in chain) if (available.contains(id)) id];
+    final usable = [
+      for (final id in chain)
+        if (available.contains(id)) id,
+    ];
 
     bool blocked(String id) {
       final until = state.cooldownUntil(id);
@@ -77,7 +82,10 @@ class ModelRouter {
     final retry = e.retryAfter;
     if (retry != null && retry > Duration.zero) return retry;
     final m = e.message.toLowerCase();
-    if (m.contains('per day') || m.contains('daily') || m.contains('per-day') || m.contains('requests per day')) {
+    if (m.contains('per day') ||
+        m.contains('daily') ||
+        m.contains('per-day') ||
+        m.contains('requests per day')) {
       final t = (now ?? DateTime.now()).toUtc();
       final midnight = DateTime.utc(t.year, t.month, t.day + 1);
       return midnight.difference(t);

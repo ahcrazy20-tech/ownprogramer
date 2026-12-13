@@ -38,8 +38,12 @@ class RunWatcher extends Notifier<int> {
         final now = '${r.status}/${r.conclusion}';
         if (prev != now) changed = true;
         if (!_first && prev != null && prev != now && r.isCompleted && notify) {
-          await ref.read(notifierProvider).show(
-              '${r.name}: ${r.conclusion ?? r.status}', '${repo.fullName} · ${r.branch}');
+          await ref
+              .read(notifierProvider)
+              .show(
+                '${r.name}: ${r.conclusion ?? r.status}',
+                '${repo.fullName} · ${r.branch}',
+              );
         }
         _runStatus[r.id] = now;
       }
@@ -52,8 +56,12 @@ class RunWatcher extends Notifier<int> {
             prev == CiState.pending &&
             (c == CiState.success || c == CiState.failure) &&
             notify) {
-          await ref.read(notifierProvider).show(
-              'PR #${pr.number}: ${c == CiState.success ? '✅' : '❌'}', pr.title);
+          await ref
+              .read(notifierProvider)
+              .show(
+                'PR #${pr.number}: ${c == CiState.success ? '✅' : '❌'}',
+                pr.title,
+              );
         }
         _ci[pr.number] = c;
       }
@@ -69,5 +77,6 @@ class RunWatcher extends Notifier<int> {
   }
 }
 
-final runWatcherProvider =
-    NotifierProvider.family<RunWatcher, int, RepoRef>(RunWatcher.new);
+final runWatcherProvider = NotifierProvider.family<RunWatcher, int, RepoRef>(
+  RunWatcher.new,
+);

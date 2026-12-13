@@ -31,7 +31,10 @@ class GeminiProvider implements LlmProvider {
 
   @visibleForTesting
   Map<String, dynamic> buildBody(
-      String systemPrompt, List<ChatMessage> messages, List<ToolSpec> tools) {
+    String systemPrompt,
+    List<ChatMessage> messages,
+    List<ToolSpec> tools,
+  ) {
     final contents = <Map<String, dynamic>>[];
     for (final m in messages) {
       switch (m.role) {
@@ -39,8 +42,12 @@ class GeminiProvider implements LlmProvider {
           contents.add({
             'role': 'user',
             'parts': [
-              {'text': m.text}
-            ]
+              {'text': m.text.isEmpty ? '(see image)' : m.text},
+              for (final img in m.images)
+                {
+                  'inlineData': {'mimeType': 'image/jpeg', 'data': img},
+                },
+            ],
           });
         case ChatRole.assistant:
           final parts = <Map<String, dynamic>>[];
@@ -60,18 +67,19 @@ class GeminiProvider implements LlmProvider {
             'functionResponse': {
               'name': m.toolName ?? 'tool',
               'response': m.isError ? {'error': m.text} : {'result': m.text},
-            }
+            },
           };
           if (contents.isNotEmpty &&
               contents.last['role'] == 'user' &&
               (contents.last['parts'] as List).first is Map &&
-              ((contents.last['parts'] as List).first as Map)
-                  .containsKey('functionResponse')) {
+              ((contents.last['parts'] as List).first as Map).containsKey(
+                'functionResponse',
+              )) {
             (contents.last['parts'] as List).add(part);
           } else {
             contents.add({
               'role': 'user',
-              'parts': [part]
+              'parts': [part],
             });
           }
       }
@@ -79,21 +87,23 @@ class GeminiProvider implements LlmProvider {
     return {
       'systemInstruction': {
         'parts': [
-          {'text': systemPrompt}
-        ]
+          {'text': systemPrompt},
+        ],
       },
       'contents': contents,
       if (tools.isNotEmpty)
         'tools': [
           {
             'functionDeclarations': tools
-                .map((t) => {
-                      'name': t.name,
-                      'description': t.description,
-                      'parameters': t.parameters,
-                    })
-                .toList()
-          }
+                .map(
+                  (t) => {
+                    'name': t.name,
+                    'description': t.description,
+                    'parameters': t.parameters,
+                  },
+                )
+                .toList(),
+          },
         ],
       'generationConfig': {'temperature': 0.2},
     };
@@ -150,15 +160,17 @@ class GeminiProvider implements LlmProvider {
         }
         final fc = pm['functionCall'];
         if (fc is Map) {
-          yield ToolCallChunk(ToolCall(
-            id: 'call_${n++}_${DateTime.now().microsecondsSinceEpoch}',
-            name: fc['name'] as String,
-            args: Map<String, dynamic>.from(fc['args'] as Map? ?? {}),
-            meta: {
-              if (pm['thoughtSignature'] != null)
-                'thoughtSignature': pm['thoughtSignature'],
-            },
-          ));
+          yield ToolCallChunk(
+            ToolCall(
+              id: 'call_${n++}_${DateTime.now().microsecondsSinceEpoch}',
+              name: fc['name'] as String,
+              args: Map<String, dynamic>.from(fc['args'] as Map? ?? {}),
+              meta: {
+                if (pm['thoughtSignature'] != null)
+                  'thoughtSignature': pm['thoughtSignature'],
+              },
+            ),
+          );
         }
       }
     }

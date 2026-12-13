@@ -10,7 +10,12 @@ import 'package:repopilot/domain/tools/tool_defs.dart';
 import 'support/fakes.dart';
 
 List<ChatMessage> convo() {
-  final c1 = ToolCall(id: 'a', name: 'read_file', args: {'path': 'x'}, meta: {'thoughtSignature': 'sig'});
+  final c1 = ToolCall(
+    id: 'a',
+    name: 'read_file',
+    args: {'path': 'x'},
+    meta: {'thoughtSignature': 'sig'},
+  );
   final c2 = ToolCall(id: 'b', name: 'list_files', args: {'path': ''});
   return [
     ChatMessage.user('hi'),
@@ -28,8 +33,12 @@ void main() {
   });
 
   test('Gemini body: function calls, merged responses, signatures', () {
-    final body = GeminiProvider(apiKey: 'k', model: 'm', label: 'G', id: 'g')
-        .buildBody('sys', convo(), workerTools);
+    final body = GeminiProvider(
+      apiKey: 'k',
+      model: 'm',
+      label: 'G',
+      id: 'g',
+    ).buildBody('sys', convo(), workerTools);
     final contents = body['contents'] as List;
     expect(contents.length, 3); // user, model, ONE user turn with 2 responses
     final modelParts = contents[1]['parts'] as List;
@@ -44,12 +53,20 @@ void main() {
 
   test('OpenAI body: tool_calls and tool messages', () {
     final body = OpenAICompatibleProvider(
-            baseUrl: 'https://x/v1', apiKey: 'k', model: 'm', label: 'O', id: 'o')
-        .buildBody('sys', convo(), workerTools);
+      baseUrl: 'https://x/v1',
+      apiKey: 'k',
+      model: 'm',
+      label: 'O',
+      id: 'o',
+    ).buildBody('sys', convo(), workerTools);
     final msgs = body['messages'] as List;
     expect(msgs.first['role'], 'system');
     expect(msgs[2]['tool_calls'][0]['function']['arguments'], '{"path":"x"}');
-    expect(msgs[3], {'role': 'tool', 'tool_call_id': 'a', 'content': 'file text'});
+    expect(msgs[3], {
+      'role': 'tool',
+      'tool_call_id': 'a',
+      'content': 'file text',
+    });
     expect(body['tools'][0]['type'], 'function');
   });
 
@@ -59,18 +76,73 @@ void main() {
   });
 
   test('OpenAI streaming: text, fragmented tool call, usage', () async {
-    final adapter = FakeAdapter((o) => sseBody([
-          {'choices': [{'delta': {'content': 'Hel'}}]},
-          {'choices': [{'delta': {'content': 'lo'}}]},
-          {'choices': [{'delta': {'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'read_file', 'arguments': '{"pa'}}]}}]},
-          {'choices': [{'delta': {'tool_calls': [{'index': 0, 'function': {'arguments': 'th":"a.txt"}'}}]}}]},
-          {'choices': [], 'usage': {'prompt_tokens': 7, 'completion_tokens': 3}},
-          '[DONE]',
-        ]));
+    final adapter = FakeAdapter(
+      (o) => sseBody([
+        {
+          'choices': [
+            {
+              'delta': {'content': 'Hel'},
+            },
+          ],
+        },
+        {
+          'choices': [
+            {
+              'delta': {'content': 'lo'},
+            },
+          ],
+        },
+        {
+          'choices': [
+            {
+              'delta': {
+                'tool_calls': [
+                  {
+                    'index': 0,
+                    'id': 'c1',
+                    'function': {'name': 'read_file', 'arguments': '{"pa'},
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          'choices': [
+            {
+              'delta': {
+                'tool_calls': [
+                  {
+                    'index': 0,
+                    'function': {'arguments': 'th":"a.txt"}'},
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          'choices': [],
+          'usage': {'prompt_tokens': 7, 'completion_tokens': 3},
+        },
+        '[DONE]',
+      ]),
+    );
     final p = OpenAICompatibleProvider(
-        baseUrl: 'https://x/v1', apiKey: 'k', model: 'm', label: 'O', id: 'o',
-        dio: dioWith(adapter));
-    final chunks = await p.stream(systemPrompt: 's', messages: [ChatMessage.user('x')], tools: workerTools).toList();
+      baseUrl: 'https://x/v1',
+      apiKey: 'k',
+      model: 'm',
+      label: 'O',
+      id: 'o',
+      dio: dioWith(adapter),
+    );
+    final chunks = await p
+        .stream(
+          systemPrompt: 's',
+          messages: [ChatMessage.user('x')],
+          tools: workerTools,
+        )
+        .toList();
     expect(chunks.whereType<TextChunk>().map((c) => c.text).join(), 'Hello');
     final call = chunks.whereType<ToolCallChunk>().single.call;
     expect(call.name, 'read_file');
@@ -80,17 +152,53 @@ void main() {
   });
 
   test('Gemini streaming: text, function call with signature, usage', () async {
-    final adapter = FakeAdapter((o) => sseBody([
-          {'candidates': [{'content': {'parts': [{'text': 'Hi'}]}}]},
-          {
-            'candidates': [{'content': {'parts': [
-              {'functionCall': {'name': 'list_files', 'args': {'path': 'lib'}}, 'thoughtSignature': 'S'}
-            ]}}],
-            'usageMetadata': {'promptTokenCount': 20, 'candidatesTokenCount': 4}
-          },
-        ]));
-    final p = GeminiProvider(apiKey: 'key', model: 'm', label: 'G', id: 'g', dio: dioWith(adapter));
-    final chunks = await p.stream(systemPrompt: 's', messages: [ChatMessage.user('x')], tools: workerTools).toList();
+    final adapter = FakeAdapter(
+      (o) => sseBody([
+        {
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': 'Hi'},
+                ],
+              },
+            },
+          ],
+        },
+        {
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {
+                    'functionCall': {
+                      'name': 'list_files',
+                      'args': {'path': 'lib'},
+                    },
+                    'thoughtSignature': 'S',
+                  },
+                ],
+              },
+            },
+          ],
+          'usageMetadata': {'promptTokenCount': 20, 'candidatesTokenCount': 4},
+        },
+      ]),
+    );
+    final p = GeminiProvider(
+      apiKey: 'key',
+      model: 'm',
+      label: 'G',
+      id: 'g',
+      dio: dioWith(adapter),
+    );
+    final chunks = await p
+        .stream(
+          systemPrompt: 's',
+          messages: [ChatMessage.user('x')],
+          tools: workerTools,
+        )
+        .toList();
     final call = chunks.whereType<ToolCallChunk>().single.call;
     expect(call.args, {'path': 'lib'});
     expect(call.meta['thoughtSignature'], 'S');
@@ -99,16 +207,50 @@ void main() {
   });
 
   test('429 becomes QuotaException, 401 becomes LlmAuthException', () async {
-    final a429 = FakeAdapter((o) => jsonBody({'error': {'message': 'quota exceeded'}}, status: 429));
-    final p = GeminiProvider(apiKey: 'k', model: 'm', label: 'G', id: 'g', dio: dioWith(a429));
+    final a429 = FakeAdapter(
+      (o) => jsonBody({
+        'error': {'message': 'quota exceeded'},
+      }, status: 429),
+    );
+    final p = GeminiProvider(
+      apiKey: 'k',
+      model: 'm',
+      label: 'G',
+      id: 'g',
+      dio: dioWith(a429),
+    );
     await expectLater(
-        p.stream(systemPrompt: 's', messages: [ChatMessage.user('x')], tools: []).toList(),
-        throwsA(isA<QuotaException>()));
-    final a401 = FakeAdapter((o) => jsonBody({'error': {'message': 'bad key'}}, status: 401));
+      p
+          .stream(
+            systemPrompt: 's',
+            messages: [ChatMessage.user('x')],
+            tools: [],
+          )
+          .toList(),
+      throwsA(isA<QuotaException>()),
+    );
+    final a401 = FakeAdapter(
+      (o) => jsonBody({
+        'error': {'message': 'bad key'},
+      }, status: 401),
+    );
     final p2 = OpenAICompatibleProvider(
-        baseUrl: 'https://x', apiKey: 'k', model: 'm', label: 'O', id: 'o', dio: dioWith(a401));
+      baseUrl: 'https://x',
+      apiKey: 'k',
+      model: 'm',
+      label: 'O',
+      id: 'o',
+      dio: dioWith(a401),
+    );
     await expectLater(
-        p2.stream(systemPrompt: 's', messages: [ChatMessage.user('x')], tools: []).toList(),
-        throwsA(isA<LlmAuthException>()));
+      p2
+          .stream(
+            systemPrompt: 's',
+            messages: [ChatMessage.user('x')],
+            tools: [],
+          )
+          .toList(),
+      throwsA(isA<LlmAuthException>()),
+    );
   });
 }

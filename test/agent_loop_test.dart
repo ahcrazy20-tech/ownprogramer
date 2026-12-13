@@ -19,19 +19,22 @@ class _Notes implements NotesStore {
 }
 
 ToolExecutor executor() => ToolExecutor(
-      github: GitHubService(dioWith(FakeAdapter((o) => jsonBody({
-            'sha': 's',
-            'content': 'aGk=',
-          })))),
-      repo: repo,
-      state: SessionState(),
-      notes: _Notes(),
-    );
+  github: GitHubService(
+    dioWith(FakeAdapter((o) => jsonBody({'sha': 's', 'content': 'aGk='}))),
+  ),
+  repo: repo,
+  state: SessionState(),
+  notes: _Notes(),
+);
 
-ToolCallChunk readCall(int i) =>
-    ToolCallChunk(ToolCall(id: 'c$i', name: ToolNames.readFile, args: {'path': 'a.txt'}));
+ToolCallChunk readCall(int i) => ToolCallChunk(
+  ToolCall(id: 'c$i', name: ToolNames.readFile, args: {'path': 'a.txt'}),
+);
 
-Future<List<AgentEvent>> runLoop(AgentLoop loop, List<ChatMessage> history) async {
+Future<List<AgentEvent>> runLoop(
+  AgentLoop loop,
+  List<ChatMessage> history,
+) async {
   final events = <AgentEvent>[];
   await loop.run(
     history: history,
@@ -50,9 +53,14 @@ void main() {
     ]);
     final history = [ChatMessage.user('read it')];
     final events = await runLoop(
-        AgentLoop(providers: [llm], executor: executor(), tools: workerTools), history);
+      AgentLoop(providers: [llm], executor: executor(), tools: workerTools),
+      history,
+    );
     expect(history.map((m) => m.role), [
-      ChatRole.user, ChatRole.assistant, ChatRole.tool, ChatRole.assistant,
+      ChatRole.user,
+      ChatRole.assistant,
+      ChatRole.tool,
+      ChatRole.assistant,
     ]);
     expect(history[2].text, 'hi');
     expect(history[3].text, 'Done.');
@@ -68,7 +76,9 @@ void main() {
     ]);
     final history = [ChatMessage.user('loop')];
     final events = await runLoop(
-        AgentLoop(providers: [llm], executor: executor(), tools: workerTools), history);
+      AgentLoop(providers: [llm], executor: executor(), tools: workerTools),
+      history,
+    );
     expect(events.whereType<AgentToolStarted>().length, 15);
     expect(events.whereType<AgentLimitReached>().length, 1);
     expect(llm.calls, 15);
@@ -76,13 +86,22 @@ void main() {
 
   test('a quota error switches to the fallback provider', () async {
     final primary = FakeLlm([quota()], id: 'a', label: 'A');
-    final fallback = FakeLlm([
-      [const TextChunk('from fallback')],
-    ], id: 'b', label: 'B');
+    final fallback = FakeLlm(
+      [
+        [const TextChunk('from fallback')],
+      ],
+      id: 'b',
+      label: 'B',
+    );
     final history = [ChatMessage.user('hi')];
     final events = await runLoop(
-        AgentLoop(providers: [primary, fallback], executor: executor(), tools: workerTools),
-        history);
+      AgentLoop(
+        providers: [primary, fallback],
+        executor: executor(),
+        tools: workerTools,
+      ),
+      history,
+    );
     final sw = events.whereType<AgentProviderSwitched>().single;
     expect(sw.from, 'A');
     expect(sw.to, 'B');
@@ -92,9 +111,16 @@ void main() {
   test('quota error without fallback propagates', () async {
     final primary = FakeLlm([quota()]);
     await expectLater(
-        runLoop(AgentLoop(providers: [primary], executor: executor(), tools: workerTools),
-            [ChatMessage.user('hi')]),
-        throwsA(anything));
+      runLoop(
+        AgentLoop(
+          providers: [primary],
+          executor: executor(),
+          tools: workerTools,
+        ),
+        [ChatMessage.user('hi')],
+      ),
+      throwsA(anything),
+    );
   });
 
   test('token budget stops the loop before calling the model', () async {
@@ -102,7 +128,11 @@ void main() {
       [const TextChunk('never')],
     ]);
     final events = <AgentEvent>[];
-    await AgentLoop(providers: [llm], executor: executor(), tools: workerTools).run(
+    await AgentLoop(
+      providers: [llm],
+      executor: executor(),
+      tools: workerTools,
+    ).run(
       history: [ChatMessage.user('x')],
       systemPrompt: () => 's',
       approve: (_) async => true,

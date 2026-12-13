@@ -16,7 +16,10 @@ class HistoryCompactor {
   final int maxOldMessages;
 
   List<ChatMessage> compact(List<ChatMessage> history) {
-    history = [for (final m in history) if (m.role != ChatRole.note) m];
+    history = [
+      for (final m in history)
+        if (m.role != ChatRole.note) m,
+    ];
     final lastUser = history.lastIndexWhere((m) => m.role == ChatRole.user);
     if (lastUser <= 0) return List.of(history);
 
@@ -33,8 +36,18 @@ class HistoryCompactor {
       old = old.sublist(start);
     }
 
-    return [...old.map(_shrink), ...current];
+    return [...old.map(_shrink).map(_dropImages), ...current];
   }
+
+  /// Screenshots are only worth their tokens in the turn that sent them.
+  ChatMessage _dropImages(ChatMessage m) => m.images.isEmpty
+      ? m
+      : ChatMessage(
+          role: m.role,
+          text: m.text,
+          imageCount: m.imageCount,
+          at: m.at,
+        );
 
   ChatMessage _shrink(ChatMessage m) {
     switch (m.role) {
@@ -42,7 +55,8 @@ class HistoryCompactor {
         if (m.text.length <= maxOldToolChars) return m;
         return ChatMessage(
           role: ChatRole.tool,
-          text: '${m.text.substring(0, maxOldToolChars)}\n'
+          text:
+              '${m.text.substring(0, maxOldToolChars)}\n'
               '[older result shortened to save tokens; call the tool again if you need the rest]',
           toolCallId: m.toolCallId,
           toolName: m.toolName,

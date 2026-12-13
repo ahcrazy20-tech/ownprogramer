@@ -43,9 +43,20 @@ class _RepoHomeScreenState extends ConsumerState<RepoHomeScreen> {
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: [
-          NavigationDestination(icon: const Icon(Icons.chat_bubble_outline), selectedIcon: const Icon(Icons.chat_bubble), label: s.chat),
-          NavigationDestination(icon: const Icon(Icons.folder_outlined), selectedIcon: const Icon(Icons.folder), label: s.files),
-          NavigationDestination(icon: const Icon(Icons.merge_type), label: s.prsActions),
+          NavigationDestination(
+            icon: const Icon(Icons.chat_bubble_outline),
+            selectedIcon: const Icon(Icons.chat_bubble),
+            label: s.chat,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.folder_outlined),
+            selectedIcon: const Icon(Icons.folder),
+            label: s.files,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.merge_type),
+            label: s.prsActions,
+          ),
         ],
       ),
     );

@@ -9,7 +9,8 @@ class LimitsRegistry {
     final found = <String, String>{};
     headers.forEach((name, values) {
       final n = name.toLowerCase();
-      if ((n.contains('ratelimit') || n.contains('rate-limit')) && values.isNotEmpty) {
+      if ((n.contains('ratelimit') || n.contains('rate-limit')) &&
+          values.isNotEmpty) {
         found[n] = values.first;
       }
     });

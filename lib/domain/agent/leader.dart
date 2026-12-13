@@ -23,7 +23,11 @@ class ReviewIssue {
 }
 
 class ReviewVerdict {
-  const ReviewVerdict({required this.approved, required this.summary, this.issues = const []});
+  const ReviewVerdict({
+    required this.approved,
+    required this.summary,
+    this.issues = const [],
+  });
   final bool approved;
   final String summary;
   final List<ReviewIssue> issues;
@@ -32,9 +36,13 @@ class ReviewVerdict {
   String feedbackForWorker() {
     final b = StringBuffer('LEADER REVIEW: changes requested.\n$summary\n');
     for (final i in issues) {
-      b.writeln('- ${i.file}: ${i.problem}${i.fix.isEmpty ? '' : ' -> ${i.fix}'}');
+      b.writeln(
+        '- ${i.file}: ${i.problem}${i.fix.isEmpty ? '' : ' -> ${i.fix}'}',
+      );
     }
-    b.write('Fix these issues on the same branch (same PR), then summarise briefly.');
+    b.write(
+      'Fix these issues on the same branch (same PR), then summarise briefly.',
+    );
     return b.toString();
   }
 }
@@ -71,9 +79,11 @@ class Leader {
         onFailure?.call(p.id, e);
       }
     }
-    throw LeaderUnavailable(last == null
-        ? 'No leader model is configured.'
-        : 'All leader models failed: $last');
+    throw LeaderUnavailable(
+      last == null
+          ? 'No leader model is configured.'
+          : 'All leader models failed: $last',
+    );
   }
 
   Future<LeaderReply> plan({
@@ -83,7 +93,8 @@ class Leader {
     required String notes,
     required String request,
   }) {
-    final system = '''
+    final system =
+        '''
 You are the LEAD engineer supervising a faster worker model that edits the GitHub repo $repo through tools.
 Write a SHORT implementation plan (max 220 words, no code):
 1. Goal in one line.
@@ -91,7 +102,8 @@ Write a SHORT implementation plan (max 220 words, no code):
 3. Files likely to read or change.
 4. Pitfalls and acceptance checks the reviewer will use.
 Reply in $languageName.''';
-    final user = 'Repo notes:\n${notes.trim().isEmpty ? '(none)' : notes.trim()}\n\n'
+    final user =
+        'Repo notes:\n${notes.trim().isEmpty ? '(none)' : notes.trim()}\n\n'
         'File tree:\n$tree\n\nUser request:\n$request';
     return ask(system, user);
   }
@@ -103,15 +115,33 @@ Reply in $languageName.''';
     required String workerSummary,
     required String diff,
   }) async {
-    final system = '''
+    final system =
+        '''
 You are the LEAD reviewer. A worker model implemented a task; review its diff.
 Answer ONLY with JSON, no prose, no code fences:
 {"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
 Approve when the change is correct, complete and safe. Ask for changes only for real bugs, missing requirements, broken builds, leaked secrets or clear convention violations. At most 5 issues.''';
-    final user = 'User request:\n$request\n\nPlan:\n${plan.isEmpty ? '(none)' : plan}\n\n'
+    final user =
+        'User request:\n$request\n\nPlan:\n${plan.isEmpty ? '(none)' : plan}\n\n'
         'Worker summary:\n$workerSummary\n\nDiff:\n$diff';
     final reply = await ask(system, user);
     return (parseVerdict(reply.text), reply);
+  }
+
+  /// Picks (or merges) the better of two plans written by different models.
+  Future<LeaderReply> choosePlan({
+    required String languageName,
+    required String request,
+    required String planA,
+    required String planB,
+  }) {
+    final system =
+        '''
+You are the LEAD engineer. Two engineers proposed plans for the same task.
+Pick the better one (you may merge good ideas). Reply in $languageName with the FINAL plan only:
+max 220 words, no code, numbered steps, files to change, pitfalls. Do not mention the comparison.''';
+    final user = 'Task:\n$request\n\nPlan A:\n$planA\n\nPlan B:\n$planB';
+    return ask(system, user);
   }
 
   /// Bug-hunting pass used by the optional "debug reviewer" role.
@@ -121,13 +151,15 @@ Approve when the change is correct, complete and safe. Ask for changes only for 
     required String workerSummary,
     required String diff,
   }) async {
-    final system = '''
+    final system =
+        '''
 You are a DEBUGGING specialist doing a second review after the lead reviewer approved a change.
 Hunt for real bugs only: null-safety errors, async/await misuse, off-by-one, wrong imports or names, broken logic, crashes, security problems, leaked secrets.
 Answer ONLY with JSON, no prose, no code fences:
 {"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
 Ignore style. At most 5 issues.''';
-    final user = 'User request:\n$request\n\nWorker summary:\n$workerSummary\n\nDiff:\n$diff';
+    final user =
+        'User request:\n$request\n\nWorker summary:\n$workerSummary\n\nDiff:\n$diff';
     final reply = await ask(system, user);
     return (parseVerdict(reply.text), reply);
   }
@@ -145,7 +177,11 @@ Ignore style. At most 5 issues.''';
           final issues = <ReviewIssue>[
             for (final i in (j['issues'] as List? ?? []).take(5))
               if (i is Map)
-                ReviewIssue('${i['file'] ?? ''}', '${i['problem'] ?? ''}', '${i['fix'] ?? ''}'),
+                ReviewIssue(
+                  '${i['file'] ?? ''}',
+                  '${i['problem'] ?? ''}',
+                  '${i['fix'] ?? ''}',
+                ),
           ];
           final approved = v != 'changes' || issues.isEmpty;
           return ReviewVerdict(

@@ -15,6 +15,8 @@ class AppSettings {
     required this.notificationsEnabled,
     required this.smartRouting,
     required this.autoMerge,
+    required this.testFirst,
+    required this.compareModelId,
     required this.leaderMode,
     required this.leaderChain,
     required this.workerChain,
@@ -38,6 +40,12 @@ class AppSettings {
 
   /// Merge the PR by itself once CI passes and all reviewers approve.
   final bool autoMerge;
+
+  /// Worker must add tests and see CI pass before opening a PR.
+  final bool testFirst;
+
+  /// Second planner for hard tasks; the leader picks the better plan (null = off).
+  final String? compareModelId;
 
   /// Strong "leader" model plans and reviews; the worker does the tool calls.
   final bool leaderMode;
@@ -66,6 +74,8 @@ class AppSettings {
     bool? notificationsEnabled,
     bool? smartRouting,
     bool? autoMerge,
+    bool? testFirst,
+    Object? compareModelId = _keep,
     bool? leaderMode,
     List<String>? leaderChain,
     List<String>? workerChain,
@@ -73,35 +83,39 @@ class AppSettings {
     Object? debugReviewerId = _keep,
     int? maxDebugRounds,
     List<String>? extraKeyRefs,
-  }) =>
-      AppSettings(
-        languageCode: languageCode ?? this.languageCode,
-        themeMode: themeMode ?? this.themeMode,
-        models: models ?? this.models,
-        defaultModelId: defaultModelId ?? this.defaultModelId,
-        fallbackModelId: identical(fallbackModelId, _keep)
-            ? this.fallbackModelId
-            : fallbackModelId as String?,
-        tokenBudget: tokenBudget ?? this.tokenBudget,
-        notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
-        smartRouting: smartRouting ?? this.smartRouting,
-        autoMerge: autoMerge ?? this.autoMerge,
-        leaderMode: leaderMode ?? this.leaderMode,
-        leaderChain: leaderChain ?? this.leaderChain,
-        workerChain: workerChain ?? this.workerChain,
-        maxReviewRounds: maxReviewRounds ?? this.maxReviewRounds,
-        debugReviewerId: identical(debugReviewerId, _keep)
-            ? this.debugReviewerId
-            : debugReviewerId as String?,
-        maxDebugRounds: maxDebugRounds ?? this.maxDebugRounds,
-        extraKeyRefs: extraKeyRefs ?? this.extraKeyRefs,
-      );
+  }) => AppSettings(
+    languageCode: languageCode ?? this.languageCode,
+    themeMode: themeMode ?? this.themeMode,
+    models: models ?? this.models,
+    defaultModelId: defaultModelId ?? this.defaultModelId,
+    fallbackModelId: identical(fallbackModelId, _keep)
+        ? this.fallbackModelId
+        : fallbackModelId as String?,
+    tokenBudget: tokenBudget ?? this.tokenBudget,
+    notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+    smartRouting: smartRouting ?? this.smartRouting,
+    autoMerge: autoMerge ?? this.autoMerge,
+    testFirst: testFirst ?? this.testFirst,
+    compareModelId: identical(compareModelId, _keep)
+        ? this.compareModelId
+        : compareModelId as String?,
+    leaderMode: leaderMode ?? this.leaderMode,
+    leaderChain: leaderChain ?? this.leaderChain,
+    workerChain: workerChain ?? this.workerChain,
+    maxReviewRounds: maxReviewRounds ?? this.maxReviewRounds,
+    debugReviewerId: identical(debugReviewerId, _keep)
+        ? this.debugReviewerId
+        : debugReviewerId as String?,
+    maxDebugRounds: maxDebugRounds ?? this.maxDebugRounds,
+    extraKeyRefs: extraKeyRefs ?? this.extraKeyRefs,
+  );
 }
 
 const Object _keep = Object();
 
 final prefsProvider = Provider<SharedPreferences>(
-    (ref) => throw UnimplementedError('prefsProvider must be overridden'));
+  (ref) => throw UnimplementedError('prefsProvider must be overridden'),
+);
 
 class SettingsNotifier extends Notifier<AppSettings> {
   late SharedPreferences _p;
@@ -127,8 +141,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
     return AppSettings(
       languageCode: _p.getString('lang') ?? 'ar',
       themeMode: ThemeMode.values.firstWhere(
-          (m) => m.name == (_p.getString('theme') ?? 'dark'),
-          orElse: () => ThemeMode.dark),
+        (m) => m.name == (_p.getString('theme') ?? 'dark'),
+        orElse: () => ThemeMode.dark,
+      ),
       models: models,
       defaultModelId: _p.getString('default_model') ?? 'gemini',
       fallbackModelId: (fb == null || fb.isEmpty) ? null : fb,
@@ -136,9 +151,13 @@ class SettingsNotifier extends Notifier<AppSettings> {
       notificationsEnabled: _p.getBool('notifications') ?? true,
       smartRouting: _p.getBool('smart_routing') ?? false,
       autoMerge: _p.getBool('auto_merge') ?? false,
+      testFirst: _p.getBool('test_first') ?? false,
+      compareModelId: _p.getString('compare_model'),
       leaderMode: _p.getBool('leader_mode') ?? false,
-      leaderChain: _p.getStringList('leader_chain') ?? ModelConfig.defaultLeaderChain,
-      workerChain: _p.getStringList('worker_chain') ?? ModelConfig.defaultWorkerChain,
+      leaderChain:
+          _p.getStringList('leader_chain') ?? ModelConfig.defaultLeaderChain,
+      workerChain:
+          _p.getStringList('worker_chain') ?? ModelConfig.defaultWorkerChain,
       maxReviewRounds: _p.getInt('max_review_rounds') ?? 2,
       debugReviewerId: (_p.getString('debug_reviewer') ?? '').isEmpty
           ? null
@@ -176,6 +195,20 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setNotifications(bool on) {
     _p.setBool('notifications', on);
     state = state.copyWith(notificationsEnabled: on);
+  }
+
+  void setTestFirst(bool on) {
+    _p.setBool('test_first', on);
+    state = state.copyWith(testFirst: on);
+  }
+
+  void setCompareModel(String? id) {
+    if (id == null) {
+      _p.remove('compare_model');
+    } else {
+      _p.setString('compare_model', id);
+    }
+    state = state.copyWith(compareModelId: id);
   }
 
   void setAutoMerge(bool on) {
@@ -269,5 +302,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 }
 
-final settingsProvider =
-    NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
+final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
+  SettingsNotifier.new,
+);

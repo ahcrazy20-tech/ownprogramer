@@ -4,13 +4,27 @@ import '../entities.dart';
 /// The whole repo is never sent; the model reads files on demand.
 class ContextBuilder {
   static const _ignoredDirs = {
-    '.git', 'node_modules', 'build', '.dart_tool', '.gradle', 'dist',
-    '.idea', '__pycache__', 'venv', '.venv', 'Pods', 'target', 'coverage',
+    '.git',
+    'node_modules',
+    'build',
+    '.dart_tool',
+    '.gradle',
+    'dist',
+    '.idea',
+    '__pycache__',
+    'venv',
+    '.venv',
+    'Pods',
+    'target',
+    'coverage',
   };
 
   /// Renders an indented tree limited to [maxEntries] lines and [maxDepth] levels.
-  static String renderTree(List<TreeEntry> entries,
-      {int maxEntries = 200, int maxDepth = 4}) {
+  static String renderTree(
+    List<TreeEntry> entries, {
+    int maxEntries = 200,
+    int maxDepth = 4,
+  }) {
     final filtered = entries.where((e) {
       final parts = e.path.split('/');
       if (parts.any(_ignoredDirs.contains)) return false;
@@ -43,6 +57,8 @@ class ContextBuilder {
     String? workingBranch,
     int maxToolCalls = 15,
     String leaderPlan = '',
+    String repoMap = '',
+    bool testFirst = false,
   }) {
     return '''
 You are the WORKER agent of RepoPilot, an assistant that edits the GitHub repository ${repo.fullName} from a phone.
@@ -57,13 +73,14 @@ Rules:
 - Read only the files you need and never read the same file twice in one turn; use start_line/end_line for big files. You cannot see the whole repo, only the tree below.
 - After pushing changes that affect CI, you may run a workflow and check it with get_run_status (use wait_seconds). If it fails, read get_run_logs, fix, and retry. Stop after 3 failed attempts and report.
 - You have at most $maxToolCalls tool calls per user message. Be efficient.
+${testFirst ? '- TEST FIRST: add or update automated tests for your change. Before open_pull_request, call check_branch_ci (use wait_seconds) and only open the PR when CI passes; if it fails, read the logs, fix, and re-check (max 3 attempts).\n' : ''}- Stay in scope: edit only files the task needs. Unrelated edits need extra user confirmation.
 - When done, summarise what changed in 2-4 lines and give the PR number.
 
 ${leaderPlan.trim().isEmpty ? '' : 'LEAD ENGINEER PLAN (follow it unless it conflicts with the rules; the lead will review your diff):\n${leaderPlan.trim()}\n'}
 Repo notes (saved by the user/assistant):
 ${notes.trim().isEmpty ? '(none)' : notes.trim()}
 
-File tree:
+${repoMap.trim().isEmpty ? '' : 'Code map (file: symbols  <- files that use it). Prefer it over exploring:\n${repoMap.trim()}\n\n'}File tree:
 $tree
 ''';
   }
