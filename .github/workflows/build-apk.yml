@@ -40,6 +40,23 @@ jobs:
       - name: Test
         run: flutter test
 
+      # Optional stable signing key (repo secrets). Without it the APK is signed
+      # with a throw-away debug key and in-app updates cannot install over it.
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.REPOPILOT_KEYSTORE_BASE64 }}
+          KS_PW: ${{ secrets.REPOPILOT_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PW" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "REPOPILOT_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "REPOPILOT_KEYSTORE_PASSWORD=$KS_PW" >> "$GITHUB_ENV"
+            echo "REPOPILOT_KEY_PASSWORD=$KS_PW" >> "$GITHUB_ENV"
+            echo "Using release keystore from secrets."
+          else
+            echo "::warning::No signing secrets set; using debug signing."
+          fi
+
       # The run number doubles as the build number: the in-app updater compares
       # it with the number in the latest release tag (v1.0.<run number>).
       - name: Build release APK
