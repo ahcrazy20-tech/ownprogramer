@@ -20,7 +20,7 @@ class PendingApproval {
   final Completer<bool> completer;
 }
 
-enum ChatErrorKind { quota, auth, budget, other }
+enum ChatErrorKind { quota, auth, budget, model, other }
 
 class ChatError {
   const ChatError(this.kind, this.message);
@@ -226,6 +226,11 @@ class ChatController extends Notifier<ChatState> {
       state = state.copyWith(error: ChatError(ChatErrorKind.quota, e.message));
     } on LlmAuthException catch (e) {
       state = state.copyWith(error: ChatError(ChatErrorKind.auth, e.message));
+    } on LlmException catch (e) {
+      final gone = e.statusCode == 404 ||
+          (e.statusCode == 400 && e.message.toLowerCase().contains('model'));
+      state = state.copyWith(
+          error: ChatError(gone ? ChatErrorKind.model : ChatErrorKind.other, e.message));
     } on AppException catch (e) {
       state = state.copyWith(error: ChatError(ChatErrorKind.other, e.message));
     } catch (e) {

@@ -173,6 +173,10 @@ void main() {
       expect(ModelConfig.defaults.map((m) => m.id), contains('mistral'));
     });
 
+    test('OpenRouter default is the stable auto router, not a pinned model', () {
+      expect(ModelConfig.defaults.firstWhere((m) => m.id == 'openrouter').model, 'openrouter/auto');
+    });
+
     test('tool ids are 9 alphanumeric chars and consistent', () {
       final id = mistralToolId('call_0_1797158433674123');
       expect(RegExp(r'^[a-z0-9]{9}$').hasMatch(id), isTrue);

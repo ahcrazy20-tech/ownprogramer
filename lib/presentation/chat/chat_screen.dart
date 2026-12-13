@@ -11,6 +11,7 @@ import '../../domain/chat.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
 import '../common/code_view.dart';
+import '../common/model_picker.dart';
 import 'approval_card.dart';
 import 'chat_controller.dart';
 import 'notes_screen.dart';
@@ -120,11 +121,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             tooltip: s.model,
             icon: const Icon(Icons.smart_toy_outlined),
             initialValue: st.modelId,
-            onSelected: ctrl.setModel,
+            onSelected: (id) {
+              if (id.startsWith('pick:')) {
+                chooseModelFor(context, ref, settings.modelById(id.substring(5)));
+              } else {
+                ctrl.setModel(id);
+              }
+            },
             itemBuilder: (_) => [
               for (final m in settings.models)
                 CheckedPopupMenuItem(
-                    value: m.id, checked: m.id == st.modelId, child: Text(m.label)),
+                    value: m.id,
+                    checked: m.id == st.modelId,
+                    child: Text(m.model.isEmpty ? m.label : '${m.label} · ${m.model}')),
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                  value: 'pick:${st.modelId}',
+                  child: Text(s.chooseModelFor(settings.modelById(st.modelId).label))),
             ],
           ),
           PopupMenuButton<String>(
@@ -227,6 +240,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final title = switch (err.kind) {
       ChatErrorKind.quota => s.quotaTitle,
       ChatErrorKind.budget => s.budgetReached,
+      ChatErrorKind.model => s.modelUnavailable,
       _ => s.error(err.message),
     };
     return Card(
@@ -243,7 +257,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             const SizedBox(height: 4),
             Text(s.raiseBudget, style: TextStyle(color: scheme.onErrorContainer)),
           ],
-          if (err.kind == ChatErrorKind.quota || err.kind == ChatErrorKind.auth)
+          if (err.kind == ChatErrorKind.quota ||
+              err.kind == ChatErrorKind.auth ||
+              err.kind == ChatErrorKind.model)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(err.message,
@@ -253,6 +269,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           Wrap(spacing: 8, children: [
             if (err.kind != ChatErrorKind.budget)
               FilledButton.tonal(onPressed: ctrl.retry, child: Text(s.retry)),
+            if (err.kind == ChatErrorKind.model)
+              FilledButton(
+                  onPressed: () async {
+                    final cur = ref.read(settingsProvider).modelById(ref.read(chatControllerProvider(_ref)).modelId);
+                    final picked = await chooseModelFor(context, ref, cur);
+                    if (picked != null) ctrl.retry();
+                  },
+                  child: Text(s.chooseModelFor(settings.modelById(ref.read(chatControllerProvider(_ref)).modelId).label))),
             if (err.kind == ChatErrorKind.quota || err.kind == ChatErrorKind.auth)
               for (final m in settings.models.where((m) => m.id != ref.read(chatControllerProvider(_ref)).modelId))
                 OutlinedButton(

@@ -8,6 +8,7 @@ import '../../core/errors.dart';
 import '../../data/llm/limits_registry.dart';
 import '../../data/llm/model_catalog.dart';
 import '../../domain/model_config.dart';
+import '../common/model_picker.dart';
 import '../common/update_flow.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -233,11 +234,6 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
     super.dispose();
   }
 
-  String _fmt(int? n) {
-    if (n == null) return '?';
-    return n >= 1000000 ? '${(n / 1000000).toStringAsFixed(1)}M' : '${(n / 1000).round()}K';
-  }
-
   Future<void> _fetch() async {
     final s = S.of(context);
     final cfg = widget.model.copyWith(baseUrl: _urlC.text.trim());
@@ -261,7 +257,7 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
       final picked = await showModalBottomSheet<RemoteModel>(
         context: context,
         isScrollControlled: true,
-        builder: (_) => _ModelPicker(models: models, fmt: _fmt),
+        builder: (_) => ModelPickerSheet(models: models),
       );
       if (picked != null) _nameC.text = picked.id;
     } on AppException catch (e) {
@@ -319,58 +315,6 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
                 context, _EditResult(_nameC.text.trim(), _urlC.text.trim(), _keyC.text.trim())),
             child: Text(s.save)),
       ],
-    );
-  }
-}
-
-class _ModelPicker extends StatefulWidget {
-  const _ModelPicker({required this.models, required this.fmt});
-  final List<RemoteModel> models;
-  final String Function(int?) fmt;
-  @override
-  State<_ModelPicker> createState() => _ModelPickerState();
-}
-
-class _ModelPickerState extends State<_ModelPicker> {
-  String _q = '';
-  @override
-  Widget build(BuildContext context) {
-    final s = S.of(context);
-    final list = widget.models
-        .where((m) => _q.isEmpty || m.id.toLowerCase().contains(_q) || m.name.toLowerCase().contains(_q))
-        .toList();
-    return SafeArea(
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.75,
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: TextField(
-              onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
-              decoration: InputDecoration(
-                  hintText: s.searchModels,
-                  prefixIcon: const Icon(Icons.search),
-                  border: const OutlineInputBorder(),
-                  isDense: true),
-            ),
-          ),
-          Expanded(
-            child: ListView(children: [
-              for (final m in list)
-                ListTile(
-                  dense: true,
-                  title: Text(m.id),
-                  subtitle: Text([
-                    if (m.inputLimit != null) s.contextLimit(widget.fmt(m.inputLimit)),
-                    if (m.supportsTools == true) s.toolsYes,
-                    if (m.supportsTools == false) s.toolsNo,
-                  ].join(' · ')),
-                  onTap: () => Navigator.pop(context, m),
-                ),
-            ]),
-          ),
-        ]),
-      ),
     );
   }
 }

@@ -70,7 +70,7 @@ class ModelConfig {
         id: 'openrouter',
         label: 'OpenRouter',
         kind: ProviderKind.openai,
-        model: 'google/gemini-2.0-flash-001',
+        model: 'openrouter/auto',
         keyRef: 'openrouter',
         baseUrl: 'https://openrouter.ai/api/v1'),
     ModelConfig(

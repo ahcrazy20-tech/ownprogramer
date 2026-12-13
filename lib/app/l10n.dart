@@ -181,6 +181,8 @@ class S {
   String get models => _t('الموديلات والمفاتيح', 'Models & keys');
   String get apiKey => _t('مفتاح API', 'API key');
   String get fetchModels => _t('هات الموديلات المتاحة للمفتاح', 'Fetch models for this key');
+  String chooseModelFor(String label) => _t('اختار موديل لـ $label', 'Choose a model for $label');
+  String get modelUnavailable => _t('الموديل ده مش متاح عند المزود. اختار موديل من القائمة.', 'This model is not available from the provider. Pick one from the list.');
   String get pickModel => _t('اختار موديل', 'Choose a model');
   String get searchModels => _t('ابحث في الموديلات', 'Search models');
   String get noKeyToFetch => _t('اكتب المفتاح الأول أو احفظه', 'Enter or save the key first');
