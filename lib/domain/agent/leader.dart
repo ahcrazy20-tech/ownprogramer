@@ -114,6 +114,24 @@ Approve when the change is correct, complete and safe. Ask for changes only for 
     return (parseVerdict(reply.text), reply);
   }
 
+  /// Bug-hunting pass used by the optional "debug reviewer" role.
+  Future<(ReviewVerdict, LeaderReply)> debugReview({
+    required String languageName,
+    required String request,
+    required String workerSummary,
+    required String diff,
+  }) async {
+    final system = '''
+You are a DEBUGGING specialist doing a second review after the lead reviewer approved a change.
+Hunt for real bugs only: null-safety errors, async/await misuse, off-by-one, wrong imports or names, broken logic, crashes, security problems, leaked secrets.
+Answer ONLY with JSON, no prose, no code fences:
+{"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
+Ignore style. At most 5 issues.''';
+    final user = 'User request:\n$request\n\nWorker summary:\n$workerSummary\n\nDiff:\n$diff';
+    final reply = await ask(system, user);
+    return (parseVerdict(reply.text), reply);
+  }
+
   /// Lenient parser: finds the first JSON object; if the model rambled
   /// without valid JSON the change is approved rather than looping forever.
   static ReviewVerdict parseVerdict(String raw) {

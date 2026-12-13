@@ -26,6 +26,9 @@ class OpenAICompatibleProvider implements LlmProvider {
   /// Mistral is stricter than OpenAI: no `stream_options`, 9-char alphanumeric
   /// tool-call ids, and no `user` message directly after a `tool` message.
   bool get _mistral => baseUrl.contains('mistral.ai');
+
+  /// SambaNova answers HTTP 400 to parameters it does not know (stream_options).
+  bool get _strictParams => _mistral || baseUrl.contains('sambanova.ai');
   final String apiKey;
   final String model;
   final Dio _dio;
@@ -75,7 +78,7 @@ class OpenAICompatibleProvider implements LlmProvider {
       'model': model,
       'messages': msgs,
       'stream': true,
-      if (!_mistral) 'stream_options': {'include_usage': true},
+      if (!_strictParams) 'stream_options': {'include_usage': true},
       'temperature': 0.2,
       if (tools.isNotEmpty)
         'tools': tools

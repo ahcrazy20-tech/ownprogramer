@@ -193,11 +193,14 @@ void main() {
   });
 
   group('orchestrator', () {
-    TurnOrchestrator make(FakeLlm worker, Leader? leader, {int commits = 1, int rounds = 2}) =>
+    TurnOrchestrator make(FakeLlm worker, Leader? leader,
+        {int commits = 1, int rounds = 2, Leader? debugger, int debugRounds = 1}) =>
         TurnOrchestrator(
           worker: workerLoop(worker),
           leader: leader,
           maxReviewRounds: rounds,
+          debugger: debugger,
+          maxDebugRounds: debugRounds,
           languageName: 'English',
           repoName: 'me/app',
           tree: 'tree',
@@ -238,6 +241,44 @@ void main() {
       final notes = h.where((m) => m.role == ChatRole.note).map((m) => m.text).toList();
       expect(notes.first, contains('1. do it'));
       expect(notes.last, startsWith('✅'));
+    });
+
+    test('debug reviewer runs after the leader and can send the worker back', () async {
+      final w = FakeLlm([
+        [const TextChunk('v1')],
+        [const TextChunk('v2')],
+      ]);
+      final lead = FakeLlm([
+        [const TextChunk('plan')],
+        [TextChunk(verdictJson('approve'))],
+        [TextChunk(verdictJson('approve'))],
+      ], id: 'lead', label: 'Lead');
+      final dbg = FakeLlm([
+        [TextChunk(verdictJson('changes', issue: 'null crash'))],
+        [TextChunk(verdictJson('approve'))],
+      ], id: 'dbg', label: 'Dbg');
+      final h = await run(make(w, Leader([lead]), debugger: Leader([dbg])));
+      expect(dbg.calls, 2);
+      expect(lead.calls, 3);
+      expect(w.calls, 2);
+      final notes = h.where((m) => m.role == ChatRole.note).map((m) => m.text).toList();
+      expect(notes.any((n) => n.startsWith('🐞🔁')), isTrue);
+      expect(notes.last, startsWith('🐞✅'));
+      expect(h.any((m) => m.text.startsWith('DEBUG REVIEW')), isTrue);
+    });
+
+    test('debug rounds are capped', () async {
+      final w = FakeLlm([
+        [const TextChunk('v1')],
+        [const TextChunk('v2')],
+      ]);
+      final dbg = FakeLlm([
+        [TextChunk(verdictJson('changes', issue: 'bug'))],
+        [TextChunk(verdictJson('changes', issue: 'bug'))],
+      ]);
+      final h = await run(make(w, null, debugger: Leader([dbg])));
+      expect(dbg.calls, 2);
+      expect(h.last.text, startsWith('🐞⚠️'));
     });
 
     test('plan reaches the worker system prompt, notes are never sent to models', () async {

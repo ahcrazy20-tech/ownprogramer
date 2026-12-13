@@ -43,6 +43,15 @@ class S {
   String get geminiKey => _t('مفتاح Gemini (AI Studio)', 'Gemini API key (AI Studio)');
   String get xaiKey => _t('مفتاح xAI Grok', 'xAI Grok API key');
   String get openrouterKey => _t('مفتاح OpenRouter', 'OpenRouter API key');
+  String get sambanovaKey => _t('مفتاح SambaNova', 'SambaNova API key');
+  String get keySlot => _t('خانة المفتاح', 'Key slot');
+  String keyN(String n) => _t('المفتاح $n', 'Key $n');
+  String get addKeySlot => _t('+ إضافة مفتاح جديد', '+ Add another key');
+  String get debugReviewer => _t('مراجع الأخطاء (اختياري)', 'Debug reviewer (optional)');
+  String get debugReviewerHelp => _t(
+      'نموذج ثالث بمفتاحه الخاص يراجع بحثاً عن الأخطاء بعد القائد. كل جولة تستهلك طلباً.',
+      'A third model with its own key hunts for bugs after the leader. Each round costs a request.');
+  String debugRounds(int n) => _t('جولات إصلاح المراجع: $n', 'Debug fix rounds: $n');
   String get mistralKey => _t('مفتاح Mistral', 'Mistral API key');
   String get continueBtn => _t('كمّل', 'Continue');
   String get signingIn => _t('بتأكد من الـ Token...', 'Verifying token...');

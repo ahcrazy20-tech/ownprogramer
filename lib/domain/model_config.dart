@@ -24,15 +24,25 @@ class ModelConfig {
   /// The router stops using it for the day once the local counter reaches it.
   final int dailyLimit;
 
+  /// Key slot family: `openrouter#2` belongs to provider key `openrouter`.
+  String get keyFamily => keyRef.split('#').first;
+
   /// True for models the user added (variants of a preset).
   bool get isVariant => id.contains('#');
 
-  ModelConfig copyWith({String? label, String? model, String? baseUrl, int? dailyLimit}) => ModelConfig(
+  ModelConfig copyWith({
+    String? label,
+    String? model,
+    String? baseUrl,
+    int? dailyLimit,
+    String? keyRef,
+  }) =>
+      ModelConfig(
         id: id,
         label: label ?? this.label,
         kind: kind,
         model: model ?? this.model,
-        keyRef: keyRef,
+        keyRef: keyRef ?? this.keyRef,
         baseUrl: baseUrl ?? this.baseUrl,
         dailyLimit: dailyLimit ?? this.dailyLimit,
       );
@@ -170,6 +180,14 @@ class ModelConfig {
         model: '',
         keyRef: 'nvidia',
         baseUrl: 'https://integrate.api.nvidia.com/v1'),
+    ModelConfig(
+        id: 'sambanova',
+        label: 'SambaNova',
+        kind: ProviderKind.openai,
+        model: 'gpt-oss-120b',
+        keyRef: 'sambanova',
+        baseUrl: 'https://api.sambanova.ai/v1',
+        dailyLimit: 20),
     ...leaderPresets,
     ModelConfig(
         id: 'custom',

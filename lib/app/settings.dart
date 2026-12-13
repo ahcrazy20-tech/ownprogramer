@@ -18,6 +18,9 @@ class AppSettings {
     required this.leaderChain,
     required this.workerChain,
     required this.maxReviewRounds,
+    required this.debugReviewerId,
+    required this.maxDebugRounds,
+    required this.extraKeyRefs,
   });
   final String languageCode; // ar | en
   final ThemeMode themeMode;
@@ -38,6 +41,14 @@ class AppSettings {
   final List<String> workerChain;
   final int maxReviewRounds;
 
+  /// Optional third role: a model with its own key that hunts real bugs after
+  /// the leader approved. null = off.
+  final String? debugReviewerId;
+  final int maxDebugRounds;
+
+  /// Additional saved key slots, e.g. `openrouter#2` (family before the `#`).
+  final List<String> extraKeyRefs;
+
   ModelConfig modelById(String id) =>
       models.firstWhere((m) => m.id == id, orElse: () => models.first);
 
@@ -54,6 +65,9 @@ class AppSettings {
     List<String>? leaderChain,
     List<String>? workerChain,
     int? maxReviewRounds,
+    Object? debugReviewerId = _keep,
+    int? maxDebugRounds,
+    List<String>? extraKeyRefs,
   }) =>
       AppSettings(
         languageCode: languageCode ?? this.languageCode,
@@ -70,6 +84,11 @@ class AppSettings {
         leaderChain: leaderChain ?? this.leaderChain,
         workerChain: workerChain ?? this.workerChain,
         maxReviewRounds: maxReviewRounds ?? this.maxReviewRounds,
+        debugReviewerId: identical(debugReviewerId, _keep)
+            ? this.debugReviewerId
+            : debugReviewerId as String?,
+        maxDebugRounds: maxDebugRounds ?? this.maxDebugRounds,
+        extraKeyRefs: extraKeyRefs ?? this.extraKeyRefs,
       );
 }
 
@@ -114,6 +133,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
       leaderChain: _p.getStringList('leader_chain') ?? ModelConfig.defaultLeaderChain,
       workerChain: _p.getStringList('worker_chain') ?? ModelConfig.defaultWorkerChain,
       maxReviewRounds: _p.getInt('max_review_rounds') ?? 2,
+      debugReviewerId: (_p.getString('debug_reviewer') ?? '').isEmpty
+          ? null
+          : _p.getString('debug_reviewer'),
+      maxDebugRounds: _p.getInt('max_debug_rounds') ?? 1,
+      extraKeyRefs: _p.getStringList('extra_key_refs') ?? const [],
     );
   }
 
@@ -170,6 +194,29 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setMaxReviewRounds(int n) {
     _p.setInt('max_review_rounds', n.clamp(0, 4));
     state = state.copyWith(maxReviewRounds: n.clamp(0, 4));
+  }
+
+  void setDebugReviewer(String? id) {
+    _p.setString('debug_reviewer', id ?? '');
+    state = state.copyWith(debugReviewerId: id);
+  }
+
+  void setMaxDebugRounds(int n) {
+    _p.setInt('max_debug_rounds', n.clamp(0, 3));
+    state = state.copyWith(maxDebugRounds: n.clamp(0, 3));
+  }
+
+  /// Reserves a new key slot for a provider family (e.g. a 2nd OpenRouter key).
+  String newKeySlot(String family) {
+    var n = 2;
+    while (state.extraKeyRefs.contains('$family#$n')) {
+      n++;
+    }
+    final ref = '$family#$n';
+    final list = [...state.extraKeyRefs, ref];
+    _p.setStringList('extra_key_refs', list);
+    state = state.copyWith(extraKeyRefs: list);
+    return ref;
   }
 
   /// Adds another model on the same provider/key (e.g. a second OpenRouter model).

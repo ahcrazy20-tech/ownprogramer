@@ -214,6 +214,22 @@ class ChatController extends Notifier<ChatState> {
           );
         }
       }
+      Leader? debugger;
+      final dbgId = settings.debugReviewerId;
+      if (dbgId != null && settings.maxDebugRounds > 0 && tier != TaskTier.light) {
+        try {
+          final p = await buildLlmProvider(settings.modelById(dbgId), store);
+          debugger = Leader(
+            [p],
+            onRequest: (id) => router.countRequest(id),
+            onFailure: (id, e) => _recordFailure(router, id, tier, e),
+            onUsage: (id, u) =>
+                ref.read(usageStoreProvider).add(repo.fullName, id, u.total),
+          );
+        } on AppException {
+          // Debug reviewer has no key; skip it silently.
+        }
+      }
       _tree ??= await _loadTree(gh);
       final notes = await ref.read(notesStoreProvider).read(repo.fullName);
       final executor = ToolExecutor(
@@ -228,6 +244,8 @@ class ChatController extends Notifier<ChatState> {
         worker: loop,
         leader: leader,
         maxReviewRounds: settings.maxReviewRounds,
+        debugger: debugger,
+        maxDebugRounds: settings.maxDebugRounds,
         languageName: langName,
         repoName: repo.fullName,
         tree: _tree!,

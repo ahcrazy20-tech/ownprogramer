@@ -47,6 +47,30 @@ class RoutingScreen extends ConsumerWidget {
             onChanged: (v) => n.setMaxReviewRounds(v.round()),
           ),
         ),
+        ListTile(
+          title: Text(s.debugReviewer),
+          subtitle: Text(s.debugReviewerHelp),
+          trailing: DropdownButton<String?>(
+            value: st.models.any((m) => m.id == st.debugReviewerId) ? st.debugReviewerId : null,
+            items: [
+              DropdownMenuItem<String?>(value: null, child: Text(s.none)),
+              for (final m in st.models) DropdownMenuItem<String?>(value: m.id, child: Text(m.label)),
+            ],
+            onChanged: n.setDebugReviewer,
+          ),
+        ),
+        if (st.debugReviewerId != null)
+          ListTile(
+            title: Text(s.debugRounds(st.maxDebugRounds)),
+            subtitle: Slider(
+              value: st.maxDebugRounds.toDouble(),
+              min: 0,
+              max: 3,
+              divisions: 3,
+              label: '${st.maxDebugRounds}',
+              onChanged: (v) => n.setMaxDebugRounds(v.round()),
+            ),
+          ),
         SwitchListTile(
           title: Text(s.smartRouting),
           subtitle: Text(s.smartRoutingHelp),
