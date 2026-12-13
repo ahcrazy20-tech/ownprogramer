@@ -20,6 +20,7 @@ import 'tool_executor_test.dart' show MemNotes, Scenario, call, repo, yes;
 String _b64(String s) => base64.encode(utf8.encode(s));
 
 void main() {
+  diffGuardRegressionTests();
   group('repo map', () {
     test('extracts symbols and who uses them', () {
       const a = 'class UserRepo {}\nFuture<void> loadUsers() async {}\n';
@@ -197,5 +198,63 @@ void main() {
     final r = await lead.choosePlan(
         languageName: 'English', request: 'r', planA: 'a', planB: 'b');
     expect(r.text, 'final plan');
+  });
+}
+
+void diffGuardRegressionTests() {
+  group('diff guard false positives', () {
+    test('paths are compared after normalisation', () {
+      expect(normalizePath('/app/src/A.kt'), 'app/src/A.kt');
+      expect(normalizePath('./app/A.kt'), 'app/A.kt');
+      expect(normalizePath('app\\src\\A.kt'), 'app/src/A.kt');
+    });
+
+    test('reads restored from a saved chat count as seen', () {
+      final st = SessionState();
+      st.seedFromHistory([
+        ChatMessage(role: ChatRole.assistant, toolCalls: [
+          ToolCall(id: '1', name: 'read_file', args: {'path': '/app/A.kt'}),
+          ToolCall(id: '2', name: 'create_or_update_files', args: {
+            'files': [
+              {'path': 'app/B.kt', 'content': 'x'},
+            ],
+          }),
+        ]),
+      ]);
+      expect(st.seenPaths, containsAll(['app/A.kt', 'app/B.kt']));
+    });
+
+    test('a read with a leading slash still scopes the later write', () async {
+      final seen = <ApprovalRequest>[];
+      final st = SessionState()..workingBranch = 'ai/task';
+      final s = Scenario();
+      final ex = ToolExecutor(
+        github: GitHubService(dioWith(FakeAdapter((o) {
+          final String p = o.path;
+          if (o.method == 'GET' && p.contains('/contents/app/')) {
+            return jsonBody({'content': _b64('old'), 'sha': 's', 'size': 3});
+          }
+          return s.handle(o);
+        }))),
+        repo: repo,
+        state: st,
+        notes: MemNotes(),
+        pollInterval: Duration.zero,
+      );
+      await ex.execute(call(ToolNames.readFile, {'path': '/app/A.kt'}), yes);
+      await ex.execute(
+        call(ToolNames.createOrUpdateFiles, {
+          'files': [
+            {'path': 'app/A.kt', 'content': 'new'},
+          ],
+          'commit_message': 'm',
+        }),
+        (r) async {
+          seen.add(r);
+          return false;
+        },
+      );
+      expect(seen.single.outOfScope, isEmpty);
+    });
   });
 }

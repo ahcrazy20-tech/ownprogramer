@@ -137,6 +137,7 @@ class ChatController extends Notifier<ChatState> {
     _history
       ..clear()
       ..addAll(_sanitize(saved));
+    _session.seedFromHistory(_history);
     return ChatState(
       messages: List.of(_history),
       modelId: ref.read(settingsProvider).smartRouting

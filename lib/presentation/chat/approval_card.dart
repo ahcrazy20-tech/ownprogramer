@@ -83,6 +83,24 @@ class _ApprovalCardState extends State<ApprovalCard> {
                         '• ${s.reason(k)}',
                         style: TextStyle(color: scheme.onErrorContainer),
                       ),
+                    if (r.outOfScope.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        s.unreadFilesHelp,
+                        style: TextStyle(
+                          color: scheme.onErrorContainer,
+                          fontSize: 12,
+                        ),
+                      ),
+                      for (final f in r.outOfScope.take(6))
+                        Text(
+                          '  $f',
+                          style: TextStyle(
+                            color: scheme.onErrorContainer,
+                            fontSize: 12,
+                          ),
+                        ),
+                    ],
                     CheckboxListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
