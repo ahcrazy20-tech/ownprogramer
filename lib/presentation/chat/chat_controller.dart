@@ -21,6 +21,7 @@ import '../../domain/agent/auto_merge.dart';
 import '../../domain/agent/context_builder.dart';
 import '../../domain/chat.dart';
 import '../../domain/repomap/repo_map.dart';
+import '../../domain/supervisor/supervisor.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
 import '../../domain/tools/tool_executor.dart';
@@ -54,6 +55,7 @@ class ChatState {
     this.branch,
     this.prNumber,
     this.queue = const [],
+    this.claudeAsked = const {},
   });
   final List<ChatMessage> messages;
   final String streaming;
@@ -75,6 +77,9 @@ class ChatState {
   /// Tasks waiting to run after the current one.
   final List<String> queue;
 
+  /// PR numbers already sent to Claude for review in this chat.
+  final Set<int> claudeAsked;
+
   ChatState copyWith({
     List<ChatMessage>? messages,
     String? streaming,
@@ -89,6 +94,7 @@ class ChatState {
     String? branch,
     int? prNumber,
     List<String>? queue,
+    Set<int>? claudeAsked,
   }) => ChatState(
     messages: messages ?? this.messages,
     streaming: streaming ?? this.streaming,
@@ -107,10 +113,23 @@ class ChatState {
     branch: branch ?? this.branch,
     prNumber: prNumber ?? this.prNumber,
     queue: queue ?? this.queue,
+    claudeAsked: claudeAsked ?? this.claudeAsked,
   );
 }
 
 const Object _keep = Object();
+
+/// Claude's "RepoPilot feedback" section from a review comment on the PR, if any.
+final claudeFeedbackProvider =
+    FutureProvider.autoDispose.family<String?, (RepoRef, int)>((ref, a) async {
+  final comments = await requireGitHub(ref).listIssueComments(a.$1, a.$2);
+  for (final (login, body) in comments.reversed) {
+    if (!login.toLowerCase().startsWith('claude')) continue;
+    final f = Supervisor.extractFeedback(body);
+    if (f != null) return f;
+  }
+  return null;
+});
 
 /// Live status of the PR shown in the chat's merge bar.
 final prBarProvider = FutureProvider.autoDispose
@@ -227,6 +246,7 @@ class ChatController extends Notifier<ChatState> {
     _session.turn++;
     _session.commitsThisTurn = 0;
     _session.ciHintGiven = false;
+    _session.riskyThisTurn = false;
     state = state.copyWith(
       messages: List.of(_history),
       limitReached: false,
@@ -314,6 +334,13 @@ class ChatController extends Notifier<ChatState> {
       _tree ??= await _loadTree(gh);
       _repoMap ??= await _loadRepoMap(gh);
       _session.testFirst = settings.testFirst;
+      _session.attachTrace = settings.attachTrace;
+      _session.log(
+        'turn start: tier=${tier.name}, workers=${workers.map((w) => w.id).join('>')}, '
+        'leader=${leader == null ? 'off' : 'on'}, debug=${debugger == null ? 'off' : 'on'}, '
+        'compare=${comparer == null ? 'off' : 'on'}, testFirst=${settings.testFirst}, '
+        'request="${_clip(lastUser.text, 120)}"',
+      );
       final notes = await ref.read(notesStoreProvider).read(repo.fullName);
       // Small request limits (e.g. Groq's 8000 tokens) need a lean prompt.
       final firstId = workers.first.id;
@@ -388,6 +415,17 @@ class ChatController extends Notifier<ChatState> {
           _session.openPrNumber != null &&
           _session.commitsThisTurn > 0) {
         await _autoMerge(gh, outcome);
+      }
+      if (settings.claudeAutoReview &&
+          !_cancelled &&
+          _session.openPrNumber != null &&
+          _session.commitsThisTurn > 0) {
+        final why = _session.riskyThisTurn
+            ? 'the safety guard flagged a sensitive edit (unread files, large rewrite, workflows or deletes)'
+            : (!outcome.allApproved && leader != null)
+                ? 'the leader or debug reviewer did not approve'
+                : null;
+        if (why != null) await askClaude(why);
       }
       unawaited(_notifyIfBackground());
     } on QuotaException catch (e) {
@@ -485,6 +523,54 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
+  static String _clip(String s, int max) {
+    final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return t.length > max ? '${t.substring(0, max)}…' : t;
+  }
+
+  /// Posts an `@claude` review request (with the run trace) on the open PR.
+  /// Once per PR per chat; needs the supervisor workflow + token in that repo.
+  Future<void> askClaude(String reason) async {
+    final n = _session.openPrNumber ?? state.prNumber;
+    if (n == null || state.claudeAsked.contains(n)) return;
+    final s = S(ref.read(settingsProvider).languageCode);
+    try {
+      final info = await ref.read(packageInfoProvider.future);
+      await requireGitHub(ref).commentOnIssue(
+        repo,
+        n,
+        Supervisor.reviewRequest(
+          repo: repo.fullName,
+          pr: n,
+          reason: reason,
+          trace: Supervisor.renderTrace(_session.trace),
+          appVersion: '${info.version}+${info.buildNumber}',
+          isAppRepo: repo == kAppRepo,
+        ),
+      );
+      state = state.copyWith(claudeAsked: {...state.claudeAsked, n});
+      _session.log('asked Claude to review PR #$n: $reason');
+      _note(s.claudeAsked(n));
+    } on AppException catch (e) {
+      _note(s.claudeAskFailed(e.message));
+    }
+  }
+
+  /// Opens an issue in the app's own repo so Claude can fix RepoPilot itself.
+  Future<String> sendFeedbackToApp(String feedback, int pr) async {
+    final url = await requireGitHub(ref).createIssue(
+      kAppRepo,
+      'Supervisor feedback: ${_clip(feedback, 60)}',
+      Supervisor.feedbackIssueBody(
+        feedback: feedback,
+        sourceRepo: repo.fullName,
+        sourceIsPublicApp: repo == kAppRepo,
+      ),
+    );
+    _note(S(ref.read(settingsProvider).languageCode).feedbackSent(url));
+    return url;
+  }
+
   void _note(String text) {
     final m = ChatMessage.note(text);
     _history.add(m);
@@ -541,6 +627,9 @@ class ChatController extends Notifier<ChatState> {
           _note(s.autoMergeDone(n));
         case AutoMergeResult.ciFailed:
           _note(s.autoMergeStopped(s.whyCiFailed));
+          if (ref.read(settingsProvider).claudeAutoReview) {
+            await askClaude('CI failed on this PR');
+          }
         case AutoMergeResult.timedOut:
           _note(s.autoMergeStopped(s.whyCiTimeout));
         case AutoMergeResult.alreadyMerged:
@@ -653,7 +742,14 @@ class ChatController extends Notifier<ChatState> {
         state = state.copyWith(streaming: state.streaming + text);
       case AgentStreamReset():
         state = state.copyWith(streaming: '');
-      case AgentMessageAdded():
+      case AgentMessageAdded(:final message):
+        if (message.role == ChatRole.note) {
+          _session.log('note: ${_clip(message.text, 300)}');
+        } else if (message.role == ChatRole.user && message.hidden) {
+          _session.log('NUDGE: worker announced a plan but called no tool; pushed it to act');
+        } else if (message.role == ChatRole.assistant && message.text.isNotEmpty) {
+          _session.log('assistant: ${_clip(message.text, 160)}');
+        }
         state = state.copyWith(
           messages: List.of(_history),
           streaming: '',
@@ -672,12 +768,15 @@ class ChatController extends Notifier<ChatState> {
       case AgentProviderSwitched(
         :final from,
         :final to,
+        :final reason,
         :final fromId,
         :final error,
       ):
+        _session.log('model switch: $from -> $to (${_clip(reason, 120)})');
         if (error != null) _recordFailure(router, fromId, tier, error);
         state = state.copyWith(notice: '$from → $to');
       case AgentLimitReached():
+        _session.log('tool call limit reached');
         state = state.copyWith(limitReached: true);
       case AgentBudgetReached():
         state = state.copyWith(

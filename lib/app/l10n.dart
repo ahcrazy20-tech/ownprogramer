@@ -88,6 +88,38 @@ class S {
   String get unreadFilesHelp => _t(
       'الموديل هيكتب الملفات دي كاملة من غير ما يقراها في المحادثة دي، فممكن يمسح كود موجود. الأسلم ترفض وتقوله يقراها الأول.',
       'The model will overwrite these files in full without having read them in this chat, which can erase existing code. Safer: reject and ask it to read them first.');
+  String claudeAsked(int n) => _t(
+      '📨 اتبعت PR #$n لـ Claude للمراجعة. هيرد بتعليق على الـ PR.',
+      '📨 PR #$n sent to Claude for review. It will reply with a comment on the PR.');
+  String claudeAskFailed(String m) => _t('تعذر طلب مراجعة Claude: $m', 'Could not ask Claude: $m');
+  String feedbackSent(String url) => _t('✅ اتفتحت issue لتطوير التطبيق: $url', '✅ Issue opened to improve the app: $url');
+  String get claudeReview => _t('مراجعة Claude', 'Ask Claude');
+  String get claudeWaiting => _t('Claude بيراجع…', 'Claude is reviewing…');
+  String get sendFeedback => _t('ابعت ملاحظات Claude لتطوير التطبيق', 'Send Claude\'s feedback to improve the app');
+  String get feedbackConfirm => _t(
+      'هتتفتح issue عامة في ahcrazy20-tech/ownprogramer بالنص ده. راجعه وتأكد إنه من غير كود أو أسرار خاصة قبل ما توافق:',
+      'A public issue will be opened in ahcrazy20-tech/ownprogramer with this text. Check it has no private code or secrets before approving:');
+  String get claudeSupervisor => _t('مشرف Claude', 'Claude supervisor');
+  String get claudeAutoReview => _t('مراجعة Claude تلقائية للمشبوه فقط', 'Auto-ask Claude only for risky PRs');
+  String get claudeAutoReviewHelp => _t(
+      'يطلب المراجعة لوحده لما الحارس يحذّر أو القائد يرفض أو الـ CI يفشل. الباقي بزر يدوي. كل مراجعة تستهلك من اشتراكك.',
+      'Asks by itself when the guard warns, the leader rejects or CI fails. Everything else uses the button. Each review uses your subscription.');
+  String get attachTrace => _t('إضافة أثر التشغيل لوصف الـ PR', 'Add the run trace to PR descriptions');
+  String get attachTraceHelp => _t('ملخص مطوي بخطوات الأجنت يساعد Claude يفهم اللي حصل.', 'A collapsed summary of the agent\'s steps that helps Claude understand what happened.');
+  String get supervisorInstall => _t('ثبّت مشرف Claude في الريبو ده', 'Install the Claude supervisor in this repo');
+  String get supervisorExists => _t('المشرف مثبّت بالفعل في الريبو ده.', 'The supervisor workflow already exists in this repo.');
+  String supervisorPrOpened(String url) => _t('اتفتح PR لإضافة المشرف: $url\nادمجه، وبعدها أضف سر CLAUDE_CODE_OAUTH_TOKEN في إعدادات الريبو.', 'PR opened to add the supervisor: $url\nMerge it, then add the CLAUDE_CODE_OAUTH_TOKEN secret in the repo settings.');
+  String get supervisorHelp => _t(
+      '1) ثبّت تطبيق Claude على GitHub لهذا الريبو: github.com/apps/claude\n'
+      '2) اعمل توكن من اشتراكك بالأمر: claude setup-token (من Codespaces في المتصفح لو معندكش كمبيوتر)\n'
+      '3) ضيفه كسر باسم CLAUDE_CODE_OAUTH_TOKEN في Settings > Secrets and variables > Actions للريبو\n'
+      '4) اضغط الزر تحت لتثبيت ملف التشغيل (بيفتح PR تدمجه)\n'
+      '5) في المحادثة اضغط "مراجعة Claude" على أي PR',
+      '1) Install the Claude GitHub App on this repo: github.com/apps/claude\n'
+      '2) Create a token from your subscription: claude setup-token (use a Codespace in the browser if you have no computer)\n'
+      '3) Add it as the secret CLAUDE_CODE_OAUTH_TOKEN in Settings > Secrets and variables > Actions of the repo\n'
+      '4) Tap the button below to add the workflow file (opens a PR to merge)\n'
+      '5) In the chat tap "Ask Claude" on any PR');
   String get autoMerge => _t('دمج تلقائي', 'Auto-merge');
   String get autoMergeHelp => _t(
     'يدمج التطبيق الـ PR وحده بعد نجاح الـ CI وموافقة القائد (والمراجع لو مفعّل). أي فشل يوقفه ويسألك.',

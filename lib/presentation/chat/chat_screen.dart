@@ -17,6 +17,7 @@ import '../common/code_view.dart';
 import '../common/model_picker.dart';
 import 'approval_card.dart';
 import 'chat_controller.dart';
+import 'supervisor_dialog.dart';
 import 'templates.dart';
 import 'notes_screen.dart';
 
@@ -226,10 +227,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 );
               } else if (v == 'clear') {
                 ctrl.clear();
+              } else if (v == 'claude') {
+                showSupervisorDialog(context, ref, widget.repo.ref);
               }
             },
             itemBuilder: (_) => [
               PopupMenuItem(value: 'notes', child: Text(s.repoNotes)),
+              PopupMenuItem(value: 'claude', child: Text(s.claudeSupervisor)),
               PopupMenuItem(value: 'clear', child: Text(s.clearChat)),
             ],
           ),
@@ -618,7 +622,10 @@ class _PrBarState extends ConsumerState<_PrBar> {
     super.initState();
     _timer = Timer.periodic(
       const Duration(seconds: 20),
-      (_) => ref.invalidate(prBarProvider((widget.repo, widget.number))),
+      (_) {
+        ref.invalidate(prBarProvider((widget.repo, widget.number)));
+        ref.invalidate(claudeFeedbackProvider((widget.repo, widget.number)));
+      },
     );
   }
 
@@ -710,7 +717,7 @@ class _PrBarState extends ConsumerState<_PrBar> {
       CiState.pending => s.ciWaiting,
       CiState.none => s.ciNone,
     };
-    return Material(
+    final bar = Material(
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -743,6 +750,92 @@ class _PrBarState extends ConsumerState<_PrBar> {
                     : () => _merge(s),
               ),
           ],
+        ),
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [bar, _claudeRow(context, s, pr)],
+    );
+  }
+
+  Future<void> _askClaude(S s) async {
+    await ref
+        .read(chatControllerProvider(widget.repo).notifier)
+        .askClaude('requested by the user from the app');
+  }
+
+  Future<void> _sendFeedback(S s, String feedback) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(s.sendFeedback),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(s.feedbackConfirm),
+              const SizedBox(height: 8),
+              SelectableText(feedback),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false), child: Text(s.cancel)),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true), child: Text(s.confirm)),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ref
+          .read(chatControllerProvider(widget.repo).notifier)
+          .sendFeedbackToApp(feedback, widget.number);
+    } on AppException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
+  Widget _claudeRow(BuildContext context, S s, PullRequestInfo pr) {
+    final asked = ref
+        .watch(chatControllerProvider(widget.repo))
+        .claudeAsked
+        .contains(pr.number);
+    final feedback = asked
+        ? ref.watch(claudeFeedbackProvider((widget.repo, pr.number))).value
+        : null;
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (!asked)
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.psychology_outlined),
+                  label: Text(s.claudeReview),
+                  onPressed: widget.busy ? null : () => _askClaude(s),
+                )
+              else if (feedback == null)
+                Text(s.claudeWaiting,
+                    style: Theme.of(context).textTheme.bodySmall)
+              else
+                FilledButton.tonalIcon(
+                  icon: const Icon(Icons.upgrade),
+                  label: Text(s.sendFeedback),
+                  onPressed: () => _sendFeedback(s, feedback),
+                ),
+            ],
+          ),
         ),
       ),
     );
