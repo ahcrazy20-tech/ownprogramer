@@ -47,3 +47,8 @@ class QuotaException extends LlmException {
 class LlmAuthException extends LlmException {
   LlmAuthException(super.message) : super(statusCode: 401);
 }
+
+/// Connection dropped or timed out while talking to an AI provider.
+class LlmNetworkException extends LlmException {
+  LlmNetworkException(super.message);
+}

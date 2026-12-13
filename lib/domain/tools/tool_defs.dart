@@ -27,8 +27,15 @@ class ToolNames {
 final List<ToolSpec> workerTools = [
   ToolSpec(ToolNames.listFiles, 'List files and folders in a directory of the repo.',
       _obj({'path': _str('Directory path, "" or "/" for the root.')})),
-  ToolSpec(ToolNames.readFile, 'Read a text file (large files are truncated).',
-      _obj({'path': _str('File path')}, ['path'])),
+  ToolSpec(
+      ToolNames.readFile,
+      'Read a text file. Large files are truncated: pass start_line/end_line (1-based) '
+      'to read only the part you need. Do not re-read a file you already read this turn.',
+      _obj({
+        'path': _str('File path'),
+        'start_line': {'type': 'integer', 'description': 'First line to return (optional)'},
+        'end_line': {'type': 'integer', 'description': 'Last line to return (optional)'},
+      }, ['path'])),
   ToolSpec(ToolNames.searchCode, 'Search code in the repository for a text query.',
       _obj({'query': _str('Text to search for')}, ['query'])),
   ToolSpec(

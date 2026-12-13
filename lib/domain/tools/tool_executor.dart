@@ -13,6 +13,13 @@ class SessionState {
   String? workingBranch;
   int? openPrNumber;
   int failedRunObservations = 0;
+
+  /// Incremented for every user message; reads are only de-duplicated within
+  /// one turn (older results get shortened in later turns).
+  int turn = 0;
+
+  /// Keys of files already read in this turn, cleared on every commit.
+  final Set<String> readThisTurn = {};
 }
 
 abstract class NotesStore {
@@ -35,7 +42,7 @@ class ToolExecutor {
     required this.state,
     required this.notes,
     this.maxAutoFixAttempts = 3,
-    this.maxFileChars = 20000,
+    this.maxFileChars = 15000,
     this.maxListEntries = 150,
     this.pollInterval = const Duration(seconds: 4),
   });
@@ -125,10 +132,38 @@ class ToolExecutor {
 
   Future<ToolResult> _readFile(Map<String, dynamic> a) async {
     final path = _reqStr(a, 'path');
-    final f = await github.readFile(repo, path, ref: _ref, maxChars: maxFileChars);
-    return ToolResult(f.truncated
-        ? '${f.text}\n\n[truncated at $maxFileChars characters]'
-        : f.text);
+    final start = _optInt(a, 'start_line');
+    final end = _optInt(a, 'end_line');
+    final key = '${state.turn}|$_ref|$path|${start ?? ''}-${end ?? ''}';
+    if (!state.readThisTurn.add(key)) {
+      return ToolResult(
+          'You already read "$path"${start != null || end != null ? ' (same range)' : ''} '
+          'earlier in this turn and it has not changed. Use the earlier result '
+          'instead of reading it again.');
+    }
+    final ranged = start != null || end != null;
+    final f = await github.readFile(repo, path,
+        ref: _ref, maxChars: ranged ? 2000000 : maxFileChars);
+    if (!ranged) {
+      return ToolResult(f.truncated
+          ? '${f.text}\n\n[truncated at $maxFileChars characters; use start_line/end_line to read other parts]'
+          : f.text);
+    }
+    final lines = f.text.split('\n');
+    final from = ((start ?? 1) - 1).clamp(0, lines.length);
+    final to = (end ?? lines.length).clamp(from, lines.length);
+    var out = lines.sublist(from, to).join('\n');
+    if (out.length > maxFileChars) {
+      out = '${out.substring(0, maxFileChars)}\n[range truncated]';
+    }
+    return ToolResult('[lines ${from + 1}-$to of ${lines.length}]\n$out');
+  }
+
+  int? _optInt(Map<String, dynamic> a, String key) {
+    final v = a[key];
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v);
+    return null;
   }
 
   Future<ToolResult> _search(Map<String, dynamic> a) async {
@@ -247,6 +282,7 @@ class ToolExecutor {
       return const ToolResult('The user rejected this change. Do not retry the same change; ask what to adjust.',
           isError: true);
     }
+    state.readThisTurn.clear();
     final sha = await github.commitFiles(
         repo, branch, changes.map((c) => FileWrite(c.path, c.newText)).toList(), message);
     return ToolResult('Committed ${changes.length} file(s) to $branch (${sha.substring(0, 7)}).');
@@ -268,6 +304,7 @@ class ToolExecutor {
     if (!await approve(request)) {
       return const ToolResult('The user rejected the deletion.', isError: true);
     }
+    state.readThisTurn.clear();
     final sha = await github.commitFiles(repo, branch, [FileWrite(path, null)], message);
     return ToolResult('Deleted $path on $branch (${sha.substring(0, 7)}).');
   }

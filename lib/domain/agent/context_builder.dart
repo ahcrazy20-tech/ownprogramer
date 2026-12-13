@@ -53,7 +53,7 @@ Rules:
 - NEVER commit to ${repo.defaultBranch}. First call create_branch (ai/<short-task-name>), then write, then open_pull_request.
 - Send complete file contents when writing. Commit all related files in ONE create_or_update_files call.
 - Never write secrets, tokens or keys into files. Use environment variables or GitHub secrets.
-- Read only the files you need; large files are truncated. You cannot see the whole repo, only the tree below.
+- Read only the files you need and never read the same file twice in one turn; use start_line/end_line for big files. You cannot see the whole repo, only the tree below.
 - After pushing changes that affect CI, you may run a workflow and check it with get_run_status (use wait_seconds). If it fails, read get_run_logs, fix, and retry. Stop after 3 failed attempts and report.
 - You have at most $maxToolCalls tool calls per user message. Be efficient.
 - When done, summarise what changed in 2-4 lines and give the PR number.

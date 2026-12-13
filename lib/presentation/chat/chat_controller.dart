@@ -20,7 +20,7 @@ class PendingApproval {
   final Completer<bool> completer;
 }
 
-enum ChatErrorKind { quota, auth, budget, other }
+enum ChatErrorKind { quota, auth, budget, model, other }
 
 class ChatError {
   const ChatError(this.kind, this.message);
@@ -140,6 +140,7 @@ class ChatController extends Notifier<ChatState> {
     _session.workingBranch = null;
     _session.openPrNumber = null;
     _session.failedRunObservations = 0;
+    _session.readThisTurn.clear();
     await ref.read(chatStoreProvider).clear(repo.fullName);
     await ref.read(usageStoreProvider).resetChat(repo.fullName);
     state = ChatState(modelId: state.modelId);
@@ -161,6 +162,7 @@ class ChatController extends Notifier<ChatState> {
     if (t.isEmpty || state.running) return;
     final msg = ChatMessage.user(t);
     _history.add(msg);
+    _session.turn++;
     state = state.copyWith(
         messages: List.of(_history), limitReached: false, error: null, notice: null);
     await _runTurn();
@@ -178,6 +180,8 @@ class ChatController extends Notifier<ChatState> {
     state = state.copyWith(running: true, streaming: '', error: null);
     final settings = ref.read(settingsProvider);
     final store = ref.read(secureStoreProvider);
+    final keepAlive = ref.read(keepAliveProvider);
+    unawaited(keepAlive.start('RepoPilot', repo.fullName));
     try {
       final gh = requireGitHub(ref);
       final primary = await buildLlmProvider(settings.modelById(state.modelId), store);
@@ -222,11 +226,17 @@ class ChatController extends Notifier<ChatState> {
       state = state.copyWith(error: ChatError(ChatErrorKind.quota, e.message));
     } on LlmAuthException catch (e) {
       state = state.copyWith(error: ChatError(ChatErrorKind.auth, e.message));
+    } on LlmException catch (e) {
+      final gone = e.statusCode == 404 ||
+          (e.statusCode == 400 && e.message.toLowerCase().contains('model'));
+      state = state.copyWith(
+          error: ChatError(gone ? ChatErrorKind.model : ChatErrorKind.other, e.message));
     } on AppException catch (e) {
       state = state.copyWith(error: ChatError(ChatErrorKind.other, e.message));
     } catch (e) {
       state = state.copyWith(error: ChatError(ChatErrorKind.other, 'Unexpected error: $e'));
     } finally {
+      unawaited(keepAlive.stop());
       state = state.copyWith(
           running: false,
           streaming: '',

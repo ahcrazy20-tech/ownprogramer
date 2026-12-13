@@ -70,9 +70,16 @@ class ModelConfig {
         id: 'openrouter',
         label: 'OpenRouter',
         kind: ProviderKind.openai,
-        model: 'google/gemini-2.0-flash-001',
+        model: 'openrouter/auto',
         keyRef: 'openrouter',
         baseUrl: 'https://openrouter.ai/api/v1'),
+    ModelConfig(
+        id: 'mistral',
+        label: 'Mistral',
+        kind: ProviderKind.openai,
+        model: 'mistral-large-latest',
+        keyRef: 'mistral',
+        baseUrl: 'https://api.mistral.ai/v1'),
     ModelConfig(
         id: 'custom',
         label: 'Custom (OpenAI-compatible)',

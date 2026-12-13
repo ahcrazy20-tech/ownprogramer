@@ -4,7 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/l10n.dart';
 import '../../app/providers.dart';
 import '../../app/settings.dart';
+import '../../core/errors.dart';
+import '../../data/llm/limits_registry.dart';
+import '../../data/llm/model_catalog.dart';
 import '../../domain/model_config.dart';
+import '../common/model_picker.dart';
 import '../common/update_flow.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -175,52 +179,143 @@ class _ModelTile extends ConsumerWidget {
       leading: Icon(hasKey ? Icons.vpn_key : Icons.vpn_key_off_outlined,
           color: hasKey ? Colors.green : null),
       title: Text(model.label),
-      subtitle: Text('${model.model.isEmpty ? '-' : model.model} · ${hasKey ? s.keySaved : s.keyMissing}'),
+      subtitle: Text([
+        '${model.model.isEmpty ? '-' : model.model} · ${hasKey ? s.keySaved : s.keyMissing}',
+        ?LimitsRegistry.summary(model.id),
+      ].join('\n')),
+      isThreeLine: LimitsRegistry.summary(model.id) != null,
       trailing: const Icon(Icons.edit_outlined),
       onTap: () => _edit(context, ref),
     );
   }
 
   Future<void> _edit(BuildContext context, WidgetRef ref) async {
-    final s = S.of(context);
-    final nameC = TextEditingController(text: model.model);
-    final urlC = TextEditingController(text: model.baseUrl);
-    final keyC = TextEditingController();
-    final isOpenAi = model.kind == ProviderKind.openai;
-    final ok = await showDialog<bool>(
+    final result = await showDialog<_EditResult>(
       context: context,
-      builder: (d) => AlertDialog(
-        title: Text(model.label),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: nameC, decoration: InputDecoration(labelText: s.modelName)),
-            if (isOpenAi)
-              TextField(
-                  controller: urlC,
-                  keyboardType: TextInputType.url,
-                  decoration: InputDecoration(labelText: s.baseUrl)),
-            TextField(
-              controller: keyC,
-              obscureText: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(labelText: s.apiKey, helperText: s.keySaved),
-            ),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(s.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(s.save)),
-        ],
-      ),
+      builder: (_) => _ModelEditDialog(model: model),
     );
-    if (ok != true) return;
+    if (result == null) return;
     ref.read(settingsProvider.notifier).updateModel(
-        model.copyWith(model: nameC.text.trim(), baseUrl: urlC.text.trim()));
-    if (keyC.text.trim().isNotEmpty) {
-      await ref.read(secureStoreProvider).setAiKey(model.keyRef, keyC.text);
+        model.copyWith(model: result.modelName, baseUrl: result.baseUrl));
+    if (result.key.isNotEmpty) {
+      await ref.read(secureStoreProvider).setAiKey(model.keyRef, result.key);
       ref.invalidate(_keyProvider(model.keyRef));
     }
+  }
+}
+
+class _EditResult {
+  const _EditResult(this.modelName, this.baseUrl, this.key);
+  final String modelName;
+  final String baseUrl;
+  final String key;
+}
+
+class _ModelEditDialog extends ConsumerStatefulWidget {
+  const _ModelEditDialog({required this.model});
+  final ModelConfig model;
+  @override
+  ConsumerState<_ModelEditDialog> createState() => _ModelEditDialogState();
+}
+
+class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
+  late final _nameC = TextEditingController(text: widget.model.model);
+  late final _urlC = TextEditingController(text: widget.model.baseUrl);
+  final _keyC = TextEditingController();
+  bool _busy = false;
+  String? _info;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameC.dispose();
+    _urlC.dispose();
+    _keyC.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fetch() async {
+    final s = S.of(context);
+    final cfg = widget.model.copyWith(baseUrl: _urlC.text.trim());
+    var key = _keyC.text.trim();
+    if (key.isEmpty) key = await ref.read(secureStoreProvider).aiKey(cfg.keyRef) ?? '';
+    if (key.isEmpty) {
+      setState(() => _error = s.noKeyToFetch);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      final catalog = ref.read(modelCatalogProvider);
+      final models = await catalog.list(cfg, key);
+      final info = await catalog.keyInfo(cfg, key);
+      if (!mounted) return;
+      setState(() => _info = [s.modelsFound(models.length), ?info].join('\n'));
+      final picked = await showModalBottomSheet<RemoteModel>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => ModelPickerSheet(models: models),
+      );
+      if (picked != null) _nameC.text = picked.id;
+    } on AppException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final isOpenAi = widget.model.kind == ProviderKind.openai;
+    final limits = LimitsRegistry.summary(widget.model.id);
+    return AlertDialog(
+      title: Text(widget.model.label),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(controller: _nameC, decoration: InputDecoration(labelText: s.modelName)),
+          if (isOpenAi)
+            TextField(
+                controller: _urlC,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(labelText: s.baseUrl)),
+          TextField(
+            controller: _keyC,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(labelText: s.apiKey, helperText: s.keySaved),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _fetch,
+            icon: _busy
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.cloud_download_outlined),
+            label: Text(s.fetchModels),
+          ),
+          if (_info != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_info!)),
+          if (_error != null)
+            Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+          if (limits != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(limits)),
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(s.quotaNote, style: Theme.of(context).textTheme.bodySmall)),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(s.cancel)),
+        FilledButton(
+            onPressed: () => Navigator.pop(
+                context, _EditResult(_nameC.text.trim(), _urlC.text.trim(), _keyC.text.trim())),
+            child: Text(s.save)),
+      ],
+    );
   }
 }
 

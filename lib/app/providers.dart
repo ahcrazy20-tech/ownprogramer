@@ -5,7 +5,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../core/errors.dart';
 import '../data/github/github_service.dart';
 import '../data/llm/gemini_provider.dart';
+import '../data/llm/model_catalog.dart';
 import '../data/llm/openai_compatible_provider.dart';
+import '../data/notify/keep_alive.dart';
 import '../data/notify/notifier.dart';
 import '../data/storage/local_stores.dart';
 import '../data/storage/secure_store.dart';
@@ -16,6 +18,8 @@ import '../domain/model_config.dart';
 import 'settings.dart';
 
 final secureStoreProvider = Provider<SecureStore>((ref) => SecureStore());
+final modelCatalogProvider = Provider<ModelCatalog>((ref) => ModelCatalog());
+final keepAliveProvider = Provider<KeepAlive>((ref) => KeepAlive());
 final notifierProvider = Provider<AppNotifier>((ref) => AppNotifier());
 
 final notesStoreProvider =
