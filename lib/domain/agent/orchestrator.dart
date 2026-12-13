@@ -2,6 +2,7 @@ import '../../core/errors.dart';
 import '../chat.dart';
 import 'agent_loop.dart';
 import 'approval.dart';
+import '../tools/edit_guards.dart';
 import 'leader.dart';
 
 /// What the reviewers concluded at the end of a turn (null = did not run).
@@ -44,7 +45,17 @@ class TurnOrchestrator {
     required this.notes,
     required this.commitsThisTurn,
     required this.fetchDiff,
+    this.allowLargeChange,
+    this.usageCheck,
   });
+
+  /// New app / big feature / explicit rewrite: large diffs are expected.
+  final bool Function()? allowLargeChange;
+
+  /// Given removed declarations (file -> names) returns lines describing
+  /// names that other files still use (searches the repo).
+  final Future<List<String>> Function(Map<String, List<String>> removed)?
+  usageCheck;
 
   final AgentLoop worker;
   final Leader? leader;
@@ -167,6 +178,36 @@ class TurnOrchestrator {
             orElse: () => ChatMessage(role: ChatRole.assistant),
           )
           .text;
+
+      // Deterministic checks first: the app itself found real problems, so
+      // the worker is sent back without trusting a model's opinion.
+      final facts = DiffFacts.analyze(
+        diff,
+        allowLarge: allowLargeChange?.call() ?? false,
+      );
+      final blockers = [...facts.blockers];
+      if (facts.removedDecls.isNotEmpty && usageCheck != null) {
+        try {
+          blockers.addAll(await usageCheck!(facts.removedDecls));
+        } catch (_) {}
+      }
+      if (blockers.isNotEmpty) {
+        leaderOk = false;
+        final list = blockers.map((b) => '• $b').join('\n');
+        if (round >= maxReviewRounds) {
+          note('⛔ Review blocked (checked by the app):\n$list');
+          return outcome();
+        }
+        round++;
+        onLesson?.call('Guard blocked the diff: $list');
+        note('⛔ ($round/$maxReviewRounds) Review blocked (checked by the app):\n$list');
+        final fb = ChatMessage.user(
+          'REVIEW BLOCKED by the app\'s checks. Fix these on the same branch, then summarise briefly:\n$list',
+        );
+        history.add(fb);
+        onEvent(AgentMessageAdded(fb));
+        continue;
+      }
 
       var feedback = false;
       if (lead != null && reviewEnabled) {

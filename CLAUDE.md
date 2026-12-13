@@ -15,6 +15,14 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - Max 15 tool calls per user message; auto-fix retries are capped at 3.
 - Strings go through `lib/app/l10n.dart` (both `ar` and `en`).
 
+## Safe edits (structural guards, `lib/domain/tools/edit_guards.dart`)
+- Existing files are changed with `edit_file` (search/replace patches). `create_or_update_files` is for new files; overwriting an existing file over 60 lines is rejected.
+- A change that removes more than 30% of an existing file (40+ lines) is rejected. New files are never limited.
+- Removed/renamed public declarations are searched for in the repo; if still used the commit is blocked (also on delete_file).
+- Big tasks (new app, explicit rewrite, leader says `SIZE: big`) relax the size/deletion limits via `SessionState.allowLargeChange`; the symbol check and honest verification always apply.
+- After each turn the orchestrator re-checks the PR diff with `DiffFacts`; blockers (huge deletions, truncated diff, removed symbols still used) send the worker back without a model opinion, and a rejected review blocks the in-app merge.
+- CI analysis (`get_run_status`/`get_run_logs`) names the failing step, steps that never ran, and whether the default branch also fails.
+
 ## Quality gates
 - `flutter analyze` must be clean and `flutter test` green before merging.
 - New logic in domain/data needs a unit test (mock HTTP through a fake Dio adapter, see `test/support`).

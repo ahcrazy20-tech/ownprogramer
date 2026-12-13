@@ -24,6 +24,7 @@ import '../../domain/repomap/repo_map.dart';
 import '../../domain/supervisor/supervisor.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
+import '../../domain/tools/edit_guards.dart';
 import '../../domain/tools/tool_executor.dart';
 
 class PendingApproval {
@@ -381,11 +382,16 @@ class ChatController extends Notifier<ChatState> {
         notes: notes,
         commitsThisTurn: () => _session.commitsThisTurn,
         fetchDiff: () => gh.diffAgainstDefault(repo, _session.workingBranch!),
+        allowLargeChange: () => _session.allowLargeChange,
+        usageCheck: (removed) => _removedUsages(gh, removed),
       );
       final outcome = await orchestrator.run(
         history: _history,
         systemPrompt: (plan) {
           _session.plan = plan;
+          _session.allowLargeChange =
+              intentAllowsLargeChange(lastUser.text) ||
+              RegExp(r'SIZE:\s*big', caseSensitive: false).hasMatch(plan);
           return ContextBuilder.systemPrompt(
             repo: repo,
             tree: small ? _leanTree(_tree!) : _tree!,
@@ -410,6 +416,11 @@ class ChatController extends Notifier<ChatState> {
       );
       usedWorkerId = loop.lastProviderId;
       ok = true;
+      if (_session.commitsThisTurn > 0) {
+        _mergeBlock = outcome.leaderApproved == false || outcome.debugApproved == false
+            ? 'leader/debug review not approved'
+            : null;
+      }
       if (settings.autoMerge &&
           !_cancelled &&
           _session.openPrNumber != null &&
@@ -577,11 +588,21 @@ class ChatController extends Notifier<ChatState> {
     state = state.copyWith(messages: List.of(_history));
   }
 
+  /// Set when the leader / debug reviewer / app checks rejected the PR.
+  String? _mergeBlock;
+
   /// Merges the open PR (squash) and resets the working branch so the next
   /// task starts on a fresh `ai/...` branch.
   Future<void> mergeOpenPr() async {
     final n = _session.openPrNumber ?? state.prNumber;
     if (n == null) return;
+    final blocked = _mergeBlock;
+    if (blocked != null) {
+      throw AppException(
+        'Merge blocked: the review rejected this PR ($blocked). '
+        'Ask the worker to fix it first.',
+      );
+    }
     await requireGitHub(ref).mergePullRequest(repo, n);
     _lesson('Merged PR #$n on ${_session.workingBranch ?? 'branch'}');
     _session.openPrNumber = null;
@@ -601,6 +622,37 @@ class ChatController extends Notifier<ChatState> {
       state = state.copyWith(prNumber: revert.number);
       _note(S(ref.read(settingsProvider).languageCode).rollbackOpened);
     }
+  }
+
+  /// Searches the default branch for users of declarations removed by the
+  /// branch (the worker may have deleted something other files still call).
+  Future<List<String>> _removedUsages(
+    GitHubService gh,
+    Map<String, List<String>> removed,
+  ) async {
+    final out = <String>[];
+    var n = 0;
+    for (final e in removed.entries) {
+      for (final name in e.value) {
+        if (n++ >= 8) return out;
+        final hits = await gh.searchCode(repo, name);
+        final users = {
+          for (final h in hits)
+            if (h['path'] != e.key &&
+                (h['snippet'] == null ||
+                    h['snippet']!.isEmpty ||
+                    mentionsWord(h['snippet']!, name)))
+              h['path']!,
+        };
+        if (users.isNotEmpty) {
+          out.add(
+            '"$name" was removed from ${e.key} but is still used in: '
+            '${users.take(5).join(', ')}. Restore it or update the users.',
+          );
+        }
+      }
+    }
+    return out;
   }
 
   Future<void> _autoMerge(GitHubService gh, TurnOutcome outcome) async {

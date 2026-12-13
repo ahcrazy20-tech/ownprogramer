@@ -983,6 +983,7 @@ class ToolCard extends StatelessWidget {
         return files.map((f) => f is Map ? f['path'] : '').join(', ');
       case ToolNames.listFiles:
       case ToolNames.readFile:
+      case ToolNames.editFile:
       case ToolNames.deleteFile:
         return '${a['path'] ?? '/'}';
       case ToolNames.searchCode:

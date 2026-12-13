@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../core/errors.dart';
 import '../chat.dart';
 import '../llm/llm_provider.dart';
+import '../tools/edit_guards.dart';
 
 class LeaderUnavailable extends AppException {
   LeaderUnavailable(super.message);
@@ -101,6 +102,7 @@ Write a SHORT implementation plan (max 220 words, no code):
 2. Numbered steps (max 8).
 3. Files likely to read or change.
 4. Pitfalls and acceptance checks the reviewer will use.
+Start with "SIZE: small" (a fix or tweak: patch only the few lines needed, never rewrite files) or "SIZE: big" (a new app or large feature). For big tasks split the work into build steps; each step is its own commit that compiles, and CI must pass after each step before the next one.
 Reply in $languageName.''';
     final user =
         'Repo notes:\n${notes.trim().isEmpty ? '(none)' : notes.trim()}\n\n'
@@ -114,18 +116,27 @@ Reply in $languageName.''';
     required String plan,
     required String workerSummary,
     required String diff,
+    List<String> extraFacts = const [],
   }) async {
     final system =
         '''
 You are the LEAD reviewer. A worker model implemented a task; review its diff.
 Answer ONLY with JSON, no prose, no code fences:
 {"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
-Approve when the change is correct, complete and safe. Ask for changes only for real bugs, missing requirements, broken builds, leaked secrets or clear convention violations. At most 5 issues.''';
+Approve when the change is correct, complete and safe. Ask for changes only for real bugs, missing requirements, broken builds, leaked secrets or clear convention violations. At most 5 issues.
+Always check: (1) existing files were patched, not rewritten wholesale, unless the task is a new app or a rewrite; (2) no public function/class/property was deleted or renamed while other files still use it (compile break); (3) no unrelated files were touched; (4) if the FACTS say the diff is incomplete, do NOT approve blindly: only approve when the visible parts and the file list make the change clearly safe; (5) the worker does not claim "it works/compiles" without CI evidence, and a CI run that stopped before compile/test proves nothing. The FACTS block is computed by the app: treat it as true.''';
     final user =
         'User request:\n$request\n\nPlan:\n${plan.isEmpty ? '(none)' : plan}\n\n'
-        'Worker summary:\n$workerSummary\n\nDiff:\n$diff';
+        'Worker summary:\n$workerSummary\n\n${_factsBlock(diff, extraFacts)}Diff:\n$diff';
     final reply = await ask(system, user);
     return (parseVerdict(reply.text), reply);
+  }
+
+  static String _factsBlock(String diff, [List<String> extra = const []]) {
+    final f = DiffFacts.analyze(diff);
+    final all = [...f.lines, ...extra];
+    if (all.isEmpty) return '';
+    return 'FACTS computed by the app:\n${all.map((l) => '- $l').join('\n')}\n\n';
   }
 
   /// Picks (or merges) the better of two plans written by different models.
@@ -159,7 +170,7 @@ Answer ONLY with JSON, no prose, no code fences:
 {"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
 Ignore style. At most 5 issues.''';
     final user =
-        'User request:\n$request\n\nWorker summary:\n$workerSummary\n\nDiff:\n$diff';
+        'User request:\n$request\n\nWorker summary:\n$workerSummary\n\n${_factsBlock(diff)}Diff:\n$diff';
     final reply = await ask(system, user);
     return (parseVerdict(reply.text), reply);
   }

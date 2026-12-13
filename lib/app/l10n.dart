@@ -253,6 +253,7 @@ class S {
     'read_file' => _t('قراءة ملف', 'Read file'),
     'search_code' => _t('بحث في الكود', 'Search code'),
     'create_or_update_files' => _t('كتابة ملفات', 'Write files'),
+    'edit_file' => _t('تعديل ملف', 'Edit file'),
     'delete_file' => _t('حذف ملف', 'Delete file'),
     'create_branch' => _t('إنشاء فرع', 'Create branch'),
     'open_pull_request' => _t('فتح Pull Request', 'Open pull request'),

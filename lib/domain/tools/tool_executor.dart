@@ -7,6 +7,7 @@ import '../agent/approval.dart';
 import '../chat.dart';
 import '../entities.dart';
 import '../supervisor/supervisor.dart';
+import 'edit_guards.dart';
 import 'tool_defs.dart';
 
 /// Mutable per-conversation state shared by tool calls.
@@ -62,6 +63,10 @@ class SessionState {
     trace.add('[t$turn] $event');
     if (trace.length > 400) trace.removeRange(0, trace.length - 400);
   }
+
+  /// The task is a new app, a big feature or an explicit rewrite: large
+  /// changes to existing files are expected (new files are never limited).
+  bool allowLargeChange = false;
 
   /// Require CI to pass before open_pull_request.
   bool testFirst = false;
@@ -156,6 +161,8 @@ class ToolExecutor {
           return await _search(call.args);
         case ToolNames.createOrUpdateFiles:
           return await _writeFiles(call.args, approve);
+        case ToolNames.editFile:
+          return await _editFile(call.args, approve);
         case ToolNames.deleteFile:
           return await _deleteFile(call.args, approve);
         case ToolNames.createBranch:
@@ -361,7 +368,6 @@ class ToolExecutor {
         ? (a['commit_message'] as String).trim()
         : 'Update files';
     final changes = <FileChange>[];
-    final findings = <SecretFinding>[];
     for (final item in raw) {
       if (item is! Map ||
           item['path'] is! String ||
@@ -370,14 +376,92 @@ class ToolExecutor {
       }
       final path = _normalize(item['path'] as String);
       final content = item['content'] as String;
-      findings.addAll(SecretScanner.scan(path, content));
       final old = await github.readFileOrNull(
         repo,
         path,
         ref: branch,
         maxChars: 2000000,
       );
+      if (old != null &&
+          old.text != content &&
+          !state.allowLargeChange &&
+          lineCount(old.text) > maxRewriteLines) {
+        return ToolResult(
+          'Rejected: "$path" already exists (${lineCount(old.text)} lines) and '
+          'create_or_update_files would overwrite all of it. Use edit_file with '
+          'small old_text/new_text patches instead. Only new files or tiny files '
+          'may be written whole.',
+          isError: true,
+        );
+      }
       changes.add(FileChange(path: path, oldText: old?.text, newText: content));
+    }
+    return _commitChanges(branch, changes, message, approve);
+  }
+
+  /// Lines above which an existing file may not be overwritten whole.
+  static const maxRewriteLines = 60;
+
+  /// Share of an existing file a small task may remove.
+  static const maxRemovedRatio = 0.3;
+
+  Future<ToolResult> _editFile(
+    Map<String, dynamic> a,
+    ApprovalHandler approve,
+  ) async {
+    final branch = _checkedBranch();
+    final path = _normalize(_reqStr(a, 'path'));
+    final raw = a['edits'];
+    if (raw is! List || raw.isEmpty) {
+      throw _BadArgs('"edits" must be a non-empty array of {old_text, new_text}.');
+    }
+    final edits = <Map<String, String>>[];
+    for (final e in raw) {
+      if (e is! Map || e['old_text'] is! String || e['new_text'] is! String) {
+        throw _BadArgs('Each edit needs string "old_text" and "new_text".');
+      }
+      edits.add({
+        'old_text': e['old_text'] as String,
+        'new_text': e['new_text'] as String,
+      });
+    }
+    final message = (a['commit_message'] as String?)?.trim().isNotEmpty == true
+        ? (a['commit_message'] as String).trim()
+        : 'Update $path';
+    final old = await github.readFileOrNull(
+      repo,
+      path,
+      ref: branch,
+      maxChars: 2000000,
+    );
+    if (old == null) {
+      return ToolResult(
+        'File "$path" does not exist on $branch. Use create_or_update_files for new files.',
+        isError: true,
+      );
+    }
+    final String updated;
+    try {
+      updated = applyEdits(old.text, edits);
+    } on EditFailure catch (e) {
+      return ToolResult('${e.message} ($path)', isError: true);
+    }
+    return _commitChanges(branch, [
+      FileChange(path: path, oldText: old.text, newText: updated),
+    ], message, approve);
+  }
+
+  /// Shared pipeline: secret scan, no-op check, size / deletion / removed
+  /// symbol guards, approval, commit.
+  Future<ToolResult> _commitChanges(
+    String branch,
+    List<FileChange> changes,
+    String message,
+    ApprovalHandler approve,
+  ) async {
+    final findings = <SecretFinding>[];
+    for (final c in changes) {
+      if (c.newText != null) findings.addAll(SecretScanner.scan(c.path, c.newText!));
     }
     if (findings.isNotEmpty) {
       return ToolResult(
@@ -389,6 +473,30 @@ class ToolExecutor {
     final unchanged = changes.where((c) => c.oldText == c.newText).length;
     if (unchanged == changes.length) {
       return const ToolResult('No changes: files already have this content.');
+    }
+    if (!state.allowLargeChange) {
+      for (final c in changes) {
+        final o = c.oldText;
+        if (o == null || c.newText == null || o == c.newText) continue;
+        if (lineCount(o) >= 40 && removedRatio(o, c.diff) > maxRemovedRatio) {
+          return ToolResult(
+            'Rejected: this change removes ${c.diff.removed} of ${lineCount(o)} '
+            'lines of "${c.path}" (over ${(maxRemovedRatio * 100).round()}%). '
+            'That is too much for a small task. Make a smaller patch with edit_file '
+            'that keeps the existing code.',
+            isError: true,
+          );
+        }
+      }
+    }
+    final broken = await _removedSymbolsStillUsed(changes);
+    if (broken.isNotEmpty) {
+      return ToolResult(
+        'Rejected: you removed or renamed declarations that are still used '
+        '(this would break the build):\n${broken.join('\n')}\n'
+        'Keep them, or update every user in the same commit.',
+        isError: true,
+      );
     }
     final outOfScope = [
       for (final c in changes)
@@ -421,8 +529,43 @@ class ToolExecutor {
     );
     state.commitsThisTurn++;
     return ToolResult(
-      'Committed ${changes.length} file(s) to $branch (${sha.substring(0, 7)}).',
+      'Committed ${changes.length} file(s) to $branch (${sha.substring(0, 7)}). '
+      'Not verified yet: this does not prove the code compiles; use check_branch_ci.',
     );
+  }
+
+  /// Declarations removed by [changes] that other code still refers to.
+  Future<List<String>> _removedSymbolsStillUsed(List<FileChange> changes) async {
+    final inCommit = {for (final c in changes) c.path};
+    final out = <String>[];
+    var checked = 0;
+    for (final c in changes) {
+      final o = c.oldText;
+      if (o == null || o == c.newText) continue;
+      for (final name in removedSymbols(o, c.newText)) {
+        if (checked++ >= 6) return out;
+        final users = <String>{};
+        for (final other in changes) {
+          final t = other.newText;
+          if (t != null && mentionsWord(t, name)) users.add(other.path);
+        }
+        try {
+          final hits = await github.searchCode(repo, name);
+          for (final h in hits) {
+            final path = h['path'] ?? '';
+            if (inCommit.contains(path)) continue;
+            final snip = h['snippet'] ?? '';
+            if (snip.isEmpty || mentionsWord(snip, name)) users.add(path);
+          }
+        } catch (_) {
+          // Search is best effort (rate limits, indexing delay).
+        }
+        if (users.isNotEmpty) {
+          out.add('- "$name" (from ${c.path}) is still used in: ${users.take(5).join(', ')}');
+        }
+      }
+    }
+    return out;
   }
 
   Future<ToolResult> _deleteFile(
@@ -443,10 +586,19 @@ class ToolExecutor {
     final message = (a['commit_message'] as String?)?.trim().isNotEmpty == true
         ? (a['commit_message'] as String).trim()
         : 'Delete $path';
+    final delChange = FileChange(path: path, oldText: old.text, newText: null);
+    final broken = await _removedSymbolsStillUsed([delChange]);
+    if (broken.isNotEmpty) {
+      return ToolResult(
+        'Rejected: deleting "$path" removes declarations that are still used '
+        '(this would break the build):\n${broken.join('\n')}',
+        isError: true,
+      );
+    }
     final request = ApprovalRequest(
       branch: branch,
       commitMessage: message,
-      changes: [FileChange(path: path, oldText: old.text, newText: null)],
+      changes: [delChange],
     );
     final approved = await approve(request);
     _logApproval(request, approved);
@@ -620,15 +772,50 @@ class ToolExecutor {
             'read the logs with get_run_logs, fix, commit, and re-run.';
       }
     }
+    var analysis = '';
+    if (run.isCompleted && run.conclusion != 'success') {
+      analysis = '\n${await _ciAnalysis(run)}';
+    }
     return ToolResult(
       'run ${run.id} "${run.name}": status=${run.status} '
-      'conclusion=${run.conclusion ?? '-'} branch=${run.branch}$note',
+      'conclusion=${run.conclusion ?? '-'} branch=${run.branch}$note$analysis',
     );
   }
 
   Future<ToolResult> _runLogs(Map<String, dynamic> a) async {
     final id = _reqInt(a, 'run_id');
-    return ToolResult(await github.failingLogTail(repo, id));
+    String head = '';
+    try {
+      head = '${await _ciAnalysis(await github.getRun(repo, id))}\n\n';
+    } catch (_) {}
+    return ToolResult('$head${await github.failingLogTail(repo, id)}');
+  }
+
+  /// Failed step, steps that never ran, and whether the default branch fails
+  /// the same workflow too (then the branch is not to blame).
+  Future<String> _ciAnalysis(WorkflowRunInfo run) async {
+    final out = <String>[];
+    try {
+      final a = analyzeJobs(await github.listJobs(repo, run.id));
+      if (a.isNotEmpty) out.add(a);
+    } catch (_) {}
+    if (run.branch != repo.defaultBranch) {
+      try {
+        final main = (await github.listRuns(
+          repo,
+          branch: repo.defaultBranch,
+          perPage: 10,
+        )).where((r) => r.name == run.name && r.isCompleted).toList();
+        if (main.isNotEmpty) {
+          final m = main.first;
+          out.add(
+            '${repo.defaultBranch} latest "${run.name}" run: ${m.conclusion}'
+            '${m.isFailure ? ' - ${repo.defaultBranch} ALSO FAILS, so this failure may be pre-existing and not caused by this branch.' : ''}',
+          );
+        }
+      } catch (_) {}
+    }
+    return out.join('\n');
   }
 
   Future<ToolResult> _remember(Map<String, dynamic> a) async {

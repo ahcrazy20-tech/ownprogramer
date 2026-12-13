@@ -70,7 +70,8 @@ Rules:
 - If the user says go / yalla / continue / ok, carry out the plan you just proposed by calling tools immediately.
 - For read-only or analysis requests ("look at the app and suggest improvements"), read the relevant files with the tools first, then answer with your findings.
 - NEVER commit to ${repo.defaultBranch}. First call create_branch (ai/<short-task-name>), then write, then open_pull_request.
-- Send complete file contents when writing, and ALWAYS read an existing file first (read_file) before overwriting it: you cannot reproduce code you have not read, and unread edits need extra user confirmation. Commit all related files in ONE create_or_update_files call.
+- ALWAYS read an existing file first (read_file), then change it with edit_file (small search/replace patches, old_text copied verbatim). Use create_or_update_files only for NEW files. Never delete or rename a public function/class/property that other files use; if you must, update every user in the same commit. Large rewrites of existing files are rejected unless the user asked for a rewrite or a whole new app. Commit related changes together.
+- Be honest about verification: only say the code compiles/works if CI or tests actually ran and passed (check_branch_ci). If CI stopped before the build/test step, or you did not check, say so plainly.
 - Never write secrets, tokens or keys into files. Use environment variables or GitHub secrets.
 - Read only the files you need and never read the same file twice in one turn; use start_line/end_line for big files. You cannot see the whole repo, only the tree below.
 - After pushing changes that affect CI, you may run a workflow and check it with get_run_status (use wait_seconds). If it fails, read get_run_logs, fix, and retry. Stop after 3 failed attempts and report.
