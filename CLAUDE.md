@@ -32,6 +32,7 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - CI failures show the FIRST real errors (`extractFirstErrors`) to the worker; the gate also compares with the default branch: same errors = baseline, an earlier failing stage (e.g. plugin resolution where main reached compile) = regression and the PR is refused.
 - Dependency/plugin/version lines in build files may only change when a CI error, the plan or the user's request names them, and new versions must exist in Maven Central / Google / Gradle Plugin Portal / pub.dev (`VersionChecker`; offline = no block).
 - The final report lists edits that were committed and then undone.
+- Fewer requests per task: after the leader's plan the app pre-reads the files the plan names (`planFiles`, orchestrator `preload`) and gives them to the worker; `edit_file` takes a `files` list (all-or-nothing, one commit); the report shows the number of model requests and the app warns before a task when the worker's daily quota is nearly spent.
 
 ## Quality gates
 - `flutter analyze` must be clean and `flutter test` green before merging.

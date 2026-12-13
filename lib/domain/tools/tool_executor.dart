@@ -442,49 +442,65 @@ class ToolExecutor {
     ApprovalHandler approve,
   ) async {
     final branch = _checkedBranch();
-    final path = _normalize(_reqStr(a, 'path'));
-    final raw = a['edits'];
-    if (raw is! List || raw.isEmpty) {
-      throw _BadArgs('"edits" must be a non-empty array of {old_text, new_text}.');
-    }
-    final edits = <Map<String, String>>[];
-    for (final e in raw) {
-      if (e is! Map || e['old_text'] is! String || e['new_text'] is! String) {
-        throw _BadArgs('Each edit needs string "old_text" and "new_text".');
+    // One call may patch several files (fewer model requests per task).
+    final targets = <({String path, Object? edits})>[];
+    if (a['files'] is List && (a['files'] as List).isNotEmpty) {
+      for (final f in a['files'] as List) {
+        if (f is! Map || f['path'] is! String) {
+          throw _BadArgs('Each item of "files" needs "path" and "edits".');
+        }
+        targets.add((path: f['path'] as String, edits: f['edits']));
       }
-      edits.add({
-        'old_text': e['old_text'] as String,
-        'new_text': e['new_text'] as String,
-      });
+    } else {
+      targets.add((path: _reqStr(a, 'path'), edits: a['edits']));
     }
     final message = (a['commit_message'] as String?)?.trim().isNotEmpty == true
         ? (a['commit_message'] as String).trim()
-        : 'Update $path';
-    final old = await github.readFileOrNull(
-      repo,
-      path,
-      ref: branch,
-      maxChars: 2000000,
-    );
-    if (old == null) {
+        : 'Update ${targets.map((t) => t.path).join(', ')}';
+    final changes = <FileChange>[];
+    final errors = <String>[];
+    for (final t in targets) {
+      final path = _normalize(t.path);
+      final raw = t.edits;
+      if (raw is! List || raw.isEmpty) {
+        throw _BadArgs('"edits" must be a non-empty array of {old_text, new_text}.');
+      }
+      final edits = <Map<String, String>>[];
+      for (final e in raw) {
+        if (e is! Map || e['old_text'] is! String || e['new_text'] is! String) {
+          throw _BadArgs('Each edit needs string "old_text" and "new_text".');
+        }
+        edits.add({
+          'old_text': e['old_text'] as String,
+          'new_text': e['new_text'] as String,
+        });
+      }
+      final old = await github.readFileOrNull(
+        repo,
+        path,
+        ref: branch,
+        maxChars: 2000000,
+      );
+      if (old == null) {
+        errors.add('File "$path" does not exist on $branch. Use create_or_update_files for new files.');
+        continue;
+      }
+      try {
+        final updated = applyEdits(old.text, edits);
+        changes.add(FileChange(path: path, oldText: old.text, newText: updated));
+      } on EditFailure catch (e) {
+        state.failedEdits[path] = e.message;
+        errors.add('${e.message} ($path) The PR cannot be opened until this edit is fixed.');
+      }
+    }
+    if (errors.isNotEmpty) {
+      // All-or-nothing: nothing is committed when any patch failed.
       return ToolResult(
-        'File "$path" does not exist on $branch. Use create_or_update_files for new files.',
+        '${errors.join('\n')}${changes.isEmpty ? '' : '\nNothing was committed (all-or-nothing); fix and resend every edit.'}',
         isError: true,
       );
     }
-    final String updated;
-    try {
-      updated = applyEdits(old.text, edits);
-    } on EditFailure catch (e) {
-      state.failedEdits[path] = e.message;
-      return ToolResult(
-        '${e.message} ($path) The PR cannot be opened until this edit is fixed.',
-        isError: true,
-      );
-    }
-    return _commitChanges(branch, [
-      FileChange(path: path, oldText: old.text, newText: updated),
-    ], message, approve);
+    return _commitChanges(branch, changes, message, approve);
   }
 
   /// Shared pipeline: secret scan, no-op check, size / deletion / removed

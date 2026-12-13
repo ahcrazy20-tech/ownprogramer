@@ -61,6 +61,7 @@ Future<(ToolExecutor, SessionState)> ready(FileScenario s) async {
 void main() {
   phase1Tests();
   phase1bTests();
+  phase1cTests();
   group('applyEdits', () {
     test('applies in order and keeps the rest', () {
       final out = applyEdits('a\nb\nc', [
@@ -570,6 +571,75 @@ void phase1bTests() {
       );
       expect(text, contains('settings.gradle.kts'));
       expect(text, contains('undone'));
+    });
+  });
+}
+
+void phase1cTests() {
+  group('fewer requests', () {
+    test('planFiles keeps only paths that exist in the tree', () {
+      const tree = 'app/src/MushafScreen.kt\napp/src/Vm.kt\nREADME.md';
+      final f = planFiles(
+        'Edit app/src/MushafScreen.kt and Vm.kt, ignore Missing.kt and logo.png.',
+        tree,
+      );
+      expect(f, ['app/src/MushafScreen.kt', 'Vm.kt']);
+    });
+
+    test('edit_file patches several files in one commit', () async {
+      final s = FileScenario({'a.kt': 'one\ntwo\n', 'b.kt': 'three\nfour\n'});
+      final (ex, _) = await ready(s);
+      final r = await ex.execute(
+        call(ToolNames.editFile, {
+          'files': [
+            {
+              'path': 'a.kt',
+              'edits': [
+                {'old_text': 'one', 'new_text': 'uno'},
+              ],
+            },
+            {
+              'path': 'b.kt',
+              'edits': [
+                {'old_text': 'four', 'new_text': 'quatro'},
+              ],
+            },
+          ],
+          'commit_message': 'm',
+        }),
+        yes,
+      );
+      expect(r.isError, isFalse, reason: r.content);
+      expect(s.commits, hasLength(1));
+    });
+
+    test('multi-file edit is all-or-nothing', () async {
+      final s = FileScenario({'a.kt': 'one\n', 'b.kt': 'three\n'});
+      final (ex, st) = await ready(s);
+      final r = await ex.execute(
+        call(ToolNames.editFile, {
+          'files': [
+            {
+              'path': 'a.kt',
+              'edits': [
+                {'old_text': 'one', 'new_text': 'uno'},
+              ],
+            },
+            {
+              'path': 'b.kt',
+              'edits': [
+                {'old_text': 'zzzzzz', 'new_text': 'x'},
+              ],
+            },
+          ],
+          'commit_message': 'm',
+        }),
+        yes,
+      );
+      expect(r.isError, isTrue);
+      expect(r.content, contains('Nothing was committed'));
+      expect(s.commits, isEmpty);
+      expect(st.failedEdits, contains('b.kt'));
     });
   });
 }

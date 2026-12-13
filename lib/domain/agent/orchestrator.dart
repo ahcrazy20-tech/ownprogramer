@@ -48,7 +48,12 @@ class TurnOrchestrator {
     this.allowLargeChange,
     this.usageCheck,
     this.ciFacts,
+    this.preload,
   });
+
+  /// Reads the files the plan names so the worker does not spend requests
+  /// exploring (returns text appended to the worker's system prompt).
+  final Future<String> Function(String plan)? preload;
 
   /// CI evidence for the reviewers (build result, failing step).
   final Future<List<String>> Function()? ciFacts;
@@ -153,6 +158,12 @@ class TurnOrchestrator {
       }
     }
     if (isCancelled?.call() ?? false) return const TurnOutcome();
+    var preloaded = '';
+    if (plan.isNotEmpty && preload != null) {
+      try {
+        preloaded = await preload!(plan);
+      } catch (_) {}
+    }
 
     bool? leaderOk;
     bool? debugOk;
@@ -167,7 +178,7 @@ class TurnOrchestrator {
     while (true) {
       await worker.run(
         history: history,
-        systemPrompt: () => systemPrompt(plan),
+        systemPrompt: () => systemPrompt(plan) + preloaded,
         approve: approve,
         onEvent: onEvent,
         isCancelled: isCancelled,

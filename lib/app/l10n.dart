@@ -364,6 +364,12 @@ class S {
         'Fix the CI setup first (e.g. a missing keystore): ask me to "fix CI".'
         '${analysis.isEmpty ? '' : '\n$analysis'}',
   );
+  String budgetWarning(String id, int left) => _t(
+    '⚠️ حصة الموديل "$id" اليومية قربت تخلص (باقي حوالي $left طلب والمهمة العادية بتحتاج حوالي 9). '
+        'ممكن المهمة توقف في النص؛ جرّب موديل تاني أو استنى لبكرة.',
+    '⚠️ Daily quota for "$id" is almost used up (about $left requests left; a normal task needs about 9). '
+        'The task may stop halfway: use another model or wait until tomorrow.',
+  );
   String get leaderBadge => _t('قائد+عامل', 'leader+worker');
   String get routing => _t('القائد والراوتر', 'Leader & router');
   String get smartRouting => _t('الراوتر الذكي', 'Smart router');

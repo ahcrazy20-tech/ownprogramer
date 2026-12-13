@@ -13,6 +13,7 @@ class TurnReport {
     required bool? debugApproved,
     String? baselineBroken,
     Set<String> committedPaths = const {},
+    int requests = 0,
   }) {
     String t(String ar, String en) => arabic ? ar : en;
     final files = <String>[];
@@ -26,6 +27,7 @@ class TurnReport {
     final b = StringBuffer(t('📋 تقرير التطبيق (من الحقائق مش من كلام الموديل):', '📋 App report (from facts, not from the model):'));
     b.writeln();
     if (prNumber != null) b.writeln('• PR #$prNumber');
+    if (requests > 0) b.writeln(t('• طلبات للموديل: $requests', '• Model requests: $requests'));
     b.writeln(t('• الملفات: ${files.length} (+$added / -$removed)', '• Files: ${files.length} (+$added / -$removed)'));
     b.writeln(
       verification.isEmpty

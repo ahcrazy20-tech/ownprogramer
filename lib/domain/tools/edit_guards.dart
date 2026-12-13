@@ -582,3 +582,21 @@ bool intentAllowsDependencyChange(String text) {
   ];
   return words.any(t.contains);
 }
+
+/// File paths mentioned in the leader's plan that really exist in [tree]
+/// (the rendered file tree), most specific first, at most [max].
+List<String> planFiles(String plan, String tree, {int max = 4}) {
+  final out = <String>[];
+  for (final m in RegExp(r'[\w@./\-]+\.[A-Za-z0-9]{1,6}').allMatches(plan)) {
+    var p = m.group(0)!.replaceAll(RegExp(r'^[./]+'), '');
+    if (p.endsWith('.')) p = p.substring(0, p.length - 1);
+    if (p.isEmpty || out.contains(p)) continue;
+    if (!tree.contains(p)) continue;
+    if (RegExp(r'\.(png|jpg|jpeg|webp|gif|ttf|otf|jar|apk|aar|so|zip|lock)$', caseSensitive: false).hasMatch(p)) {
+      continue;
+    }
+    out.add(p);
+    if (out.length >= max) break;
+  }
+  return out;
+}
