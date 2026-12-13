@@ -370,6 +370,29 @@ class S {
     '⚠️ Daily quota for "$id" is almost used up (about $left requests left; a normal task needs about 9). '
         'The task may stop halfway: use another model or wait until tomorrow.',
   );
+  String get cloudAgent => _t('تشغيل في السحابة (Actions)', 'Run in the cloud (Actions)');
+  String get cloudTaskHint => _t('اكتب المهمة اللي هتتنفذ على GitHub Actions', 'Describe the task to run on GitHub Actions');
+  String get cloudNoModel => _t(
+    'مفيش موديل جاهز بمفتاح. اختار موديل ومفتاحه من الإعدادات الأول.',
+    'No model with a key is ready. Pick a model and add its key in Settings first.',
+  );
+  String cloudInstallOpened(int n) => _t(
+    'فتحت PR رقم #$n بيضيف الوكيل السحابي للريبو. ادمجه من الشريط اللي تحت وبعدين ابعت المهمة تاني.',
+    'Opened PR #$n adding the cloud agent to this repo. Merge it from the bar below, then send the task again.',
+  );
+  String cloudStarted(String model, String cmd) => _t(
+    '☁️ بدأ الوكيل السحابي بالموديل $model. أمر البناء اللي لازم ينجح: $cmd',
+    '☁️ Cloud agent started with $model. Build it must pass: $cmd',
+  );
+  String cloudFailed(String conclusion, String url) => _t(
+    '❌ الوكيل السحابي ما رفعش تعديلات (النتيجة: $conclusion). اللوج: $url',
+    '❌ The cloud agent pushed no changes (result: $conclusion). Log: $url',
+  );
+  String cloudDone(int pr, bool? built, String url) => _t(
+    '✅ فتحت PR #$pr من الوكيل السحابي. البناء: ${built == true ? 'نجح' : built == false ? 'فشل' : 'لم يتم التحقق'}. التشغيل: $url',
+    '✅ Opened PR #$pr from the cloud agent. Build: ${built == true ? 'passed' : built == false ? 'FAILED' : 'not verified'}. Run: $url',
+  );
+  String cloudError(String m) => _t('❌ خطأ في الوكيل السحابي: $m', '❌ Cloud agent error: $m');
   String get leaderBadge => _t('قائد+عامل', 'leader+worker');
   String get routing => _t('القائد والراوتر', 'Leader & router');
   String get smartRouting => _t('الراوتر الذكي', 'Smart router');

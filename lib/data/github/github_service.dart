@@ -656,6 +656,26 @@ class GitHubService {
     }).toList();
   }
 
+  /// Repo public key used to encrypt Actions secrets (needs admin access).
+  Future<({String keyId, String key})> actionsPublicKey(RepoRef repo) async {
+    final j = await _request('GET', '${_r(repo)}/actions/secrets/public-key') as Map;
+    return (keyId: j['key_id'] as String, key: j['key'] as String);
+  }
+
+  /// Creates/updates an Actions secret from an already sealed (base64) value.
+  Future<void> putActionsSecret(
+    RepoRef repo,
+    String name,
+    String encryptedValue,
+    String keyId,
+  ) async {
+    await _request(
+      'PUT',
+      '${_r(repo)}/actions/secrets/${Uri.encodeComponent(name)}',
+      body: {'encrypted_value': encryptedValue, 'key_id': keyId},
+    );
+  }
+
   Future<void> dispatchWorkflow(
     RepoRef repo,
     String workflow,
