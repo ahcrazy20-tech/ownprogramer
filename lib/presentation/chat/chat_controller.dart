@@ -314,11 +314,17 @@ class ChatController extends Notifier<ChatState> {
       _repoMap ??= await _loadRepoMap(gh);
       _session.testFirst = settings.testFirst;
       final notes = await ref.read(notesStoreProvider).read(repo.fullName);
+      // Small request limits (e.g. Groq's 8000 tokens) need a lean prompt.
+      final firstId = workers.first.id;
+      final firstLimit = router.learnedRequestLimit(firstId) ??
+          knownRequestLimit(settings.modelById(firstId));
+      final small = firstLimit != null && firstLimit < 16000;
       final executor = ToolExecutor(
         github: gh,
         repo: repo,
         state: _session,
         notes: ref.read(notesStoreProvider),
+        maxFileChars: small ? 6000 : 15000,
       );
       final langName = settings.languageCode == 'ar'
           ? 'Arabic (Egyptian dialect is fine)'
@@ -327,6 +333,11 @@ class ChatController extends Notifier<ChatState> {
         providers: workers,
         executor: executor,
         tools: workerTools,
+        requestTokenLimit: (id) =>
+            router.learnedRequestLimit(id) ??
+            knownRequestLimit(settings.modelById(id)),
+        onLimitLearned: (id, tokens) =>
+            unawaited(router.learnRequestLimit(id, tokens)),
       );
       final orchestrator = TurnOrchestrator(
         worker: loop,
@@ -349,12 +360,14 @@ class ChatController extends Notifier<ChatState> {
           _session.plan = plan;
           return ContextBuilder.systemPrompt(
             repo: repo,
-            tree: _tree!,
-            notes: notes,
+            tree: small ? _leanTree(_tree!) : _tree!,
+            notes: small && notes.length > 1200
+                ? notes.substring(notes.length - 1200)
+                : notes,
             languageName: langName,
             workingBranch: _session.workingBranch,
-            leaderPlan: plan,
-            repoMap: _repoMap ?? '',
+            leaderPlan: small && plan.length > 1200 ? plan.substring(0, 1200) : plan,
+            repoMap: small ? '' : (_repoMap ?? ''),
             testFirst: settings.testFirst,
           );
         },
@@ -412,6 +425,13 @@ class ChatController extends Notifier<ChatState> {
       );
       await ref.read(chatStoreProvider).save(repo.fullName, _history);
     }
+  }
+
+  static String _leanTree(String tree) {
+    final lines = tree.split('\n');
+    return lines.length <= 60
+        ? tree
+        : '${lines.take(60).join('\n')}\n... (${lines.length - 60} more entries; use list_files)';
   }
 
   /// One-line lesson into the repo memory (read by the leader and worker).

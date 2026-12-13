@@ -217,3 +217,8 @@ class ModelConfig {
     ),
   ];
 }
+
+/// Per-request token limits we know of for free tiers (null = unknown).
+/// Groq's on-demand tier allows 8000 tokens per request/minute for most models.
+int? knownRequestLimit(ModelConfig m) =>
+    m.baseUrl.contains('api.groq.com') ? 8000 : null;

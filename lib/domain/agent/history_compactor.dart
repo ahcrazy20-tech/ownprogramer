@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../chat.dart';
 
 /// Shrinks the history that is SENT to the model (the stored transcript is
@@ -37,6 +39,65 @@ class HistoryCompactor {
     }
 
     return [...old.map(_shrink).map(_dropImages), ...current];
+  }
+
+  static int _chars(List<ChatMessage> l) {
+    var n = 0;
+    for (final m in l) {
+      n += m.text.length;
+      for (final c in m.toolCalls) {
+        n += c.name.length + jsonEncode(c.args).length;
+      }
+    }
+    return n;
+  }
+
+  ChatMessage _cut(ChatMessage m, int keep) {
+    if (m.role != ChatRole.tool || m.text.length <= keep) return m;
+    return ChatMessage(
+      role: ChatRole.tool,
+      text: '${m.text.substring(0, keep)}\n'
+          '[shortened to fit the model\'s request size limit; use read_file with '
+          'start_line/end_line to see a specific part]',
+      toolCallId: m.toolCallId,
+      toolName: m.toolName,
+      isError: m.isError,
+      at: m.at,
+    );
+  }
+
+  /// Makes [msgs] fit in about [budgetChars] characters (a request-size limit
+  /// of the provider). Oldest tool results are cut first, then old messages
+  /// are dropped; the newest user message and what follows it is kept.
+  List<ChatMessage> fit(List<ChatMessage> msgs, int budgetChars) {
+    var out = List.of(msgs);
+    if (_chars(out) <= budgetChars) return out;
+    for (final keep in [1500, 600, 200]) {
+      for (var i = 0; i < out.length && _chars(out) > budgetChars; i++) {
+        out[i] = _cut(out[i], keep);
+      }
+      if (_chars(out) <= budgetChars) return out;
+    }
+    // Drop whole old turns (restart at a user message so pairs stay intact).
+    final lastUser = out.lastIndexWhere((m) => m.role == ChatRole.user);
+    var start = 0;
+    while (_chars(out.sublist(start)) > budgetChars) {
+      var next = start + 1;
+      while (next < lastUser && out[next].role != ChatRole.user) {
+        next++;
+      }
+      if (next >= lastUser) break;
+      start = next;
+    }
+    out = out.sublist(start);
+    // Last resort: squeeze everything that is still a tool result.
+    for (final keep in [100, 0]) {
+      if (_chars(out) <= budgetChars) break;
+      for (var i = 0; i < out.length; i++) {
+        out[i] = _cut(out[i], keep);
+      }
+    }
+    return out;
   }
 
   /// Screenshots are only worth their tokens in the turn that sent them.

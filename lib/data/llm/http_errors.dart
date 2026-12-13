@@ -26,6 +26,24 @@ Future<Never> throwLlmError(Response<ResponseBody> res, String provider) async {
     }
   } catch (_) {}
   if (msg.length > 300) msg = msg.substring(0, 300);
+  final lower = msg.toLowerCase();
+  final lim = RegExp(r'limit[: ]+(\d+)[, ]+(?:used \d+, )?requested[: ]+(\d+)').firstMatch(lower);
+  final limit = lim == null ? null : int.parse(lim.group(1)!);
+  final requested = lim == null ? null : int.parse(lim.group(2)!);
+  final tooBig = status == 413 ||
+      lower.contains('request too large') ||
+      lower.contains('maximum context length') ||
+      lower.contains('context_length_exceeded') ||
+      lower.contains('reduce your message size') ||
+      lower.contains('prompt is too long') ||
+      (limit != null && requested != null && requested > limit);
+  if (tooBig) {
+    throw ContextTooLargeException(
+      '$provider: request too large. $msg',
+      limitTokens: limit,
+      requestedTokens: requested,
+    );
+  }
   final retry = int.tryParse(res.headers.value('retry-after') ?? '');
   if (status == 429 || msg.toLowerCase().contains('quota')) {
     throw QuotaException(

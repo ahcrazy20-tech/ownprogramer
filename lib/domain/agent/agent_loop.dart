@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../core/errors.dart';
 import '../chat.dart';
 import '../llm/llm_provider.dart';
@@ -78,6 +80,8 @@ class AgentLoop {
     this.maxToolCalls = 15,
     this.maxNetworkRetries = 2,
     this.retryDelay = const Duration(seconds: 2),
+    this.requestTokenLimit,
+    this.onLimitLearned,
     HistoryCompactor? compactor,
   }) : assert(providers.isNotEmpty),
        compactor = compactor ?? HistoryCompactor();
@@ -86,6 +90,12 @@ class AgentLoop {
   final int maxNetworkRetries;
   final Duration retryDelay;
   final HistoryCompactor compactor;
+
+  /// Max request size (tokens) a provider accepts, when known (null = unknown).
+  final int? Function(String providerId)? requestTokenLimit;
+
+  /// Called when a provider reveals its limit in a "request too large" error.
+  final void Function(String providerId, int tokens)? onLimitLearned;
 
   /// Primary first, then fallbacks used automatically on quota (429) errors.
   final List<LlmProvider> providers;
@@ -128,6 +138,11 @@ class AgentLoop {
     var providerIdx = 0;
     var networkRetries = 0;
     var nudges = 0;
+    var shrink = 0; // how hard the request is squeezed after a 413
+    final toolsChars = tools.fold<int>(
+      0,
+      (a, t) => a + t.name.length + t.description.length + jsonEncode(t.parameters).length,
+    );
 
     while (true) {
       if (isCancelled?.call() ?? false) return;
@@ -139,9 +154,26 @@ class AgentLoop {
       final calls = <ToolCall>[];
       onEvent(AgentRequestStarted(providers[providerIdx].id));
       try {
+        final system = systemPrompt();
+        var msgs = compactor.compact(history);
+        final limit = requestTokenLimit?.call(providers[providerIdx].id);
+        final used = msgs.fold<int>(0, (a, m) => a + m.text.length);
+        int? budget;
+        if (limit != null) {
+          // ~3 chars per token (code and Arabic), 20% safety margin.
+          budget = (limit * 0.8 * 3).round() - system.length - toolsChars;
+        } else if (shrink > 0) {
+          budget = used;
+        }
+        if (budget != null) {
+          for (var i = 0; i < shrink; i++) {
+            budget = (budget! * 0.6).round();
+          }
+          msgs = compactor.fit(msgs, budget!.clamp(1500, 1 << 30));
+        }
         final stream = providers[providerIdx].stream(
-          systemPrompt: systemPrompt(),
-          messages: compactor.compact(history),
+          systemPrompt: system,
+          messages: msgs,
           tools: tools,
         );
         await for (final chunk in stream) {
@@ -160,6 +192,31 @@ class AgentLoop {
           networkRetries++;
           onEvent(const AgentStreamReset());
           await Future<void>.delayed(retryDelay * networkRetries);
+          continue;
+        }
+        rethrow;
+      } on ContextTooLargeException catch (e) {
+        final id = providers[providerIdx].id;
+        if (e.limitTokens != null) onLimitLearned?.call(id, e.limitTokens!);
+        if (shrink < 2) {
+          shrink++;
+          onEvent(const AgentStreamReset());
+          continue;
+        }
+        if (providerIdx + 1 < providers.length) {
+          final from = providers[providerIdx].label;
+          providerIdx++;
+          shrink = 0;
+          onEvent(
+            AgentProviderSwitched(
+              from,
+              providers[providerIdx].label,
+              e.message,
+              fromId: id,
+              toId: providers[providerIdx].id,
+            ),
+          );
+          onEvent(const AgentStreamReset());
           continue;
         }
         rethrow;
