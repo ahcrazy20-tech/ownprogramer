@@ -345,6 +345,14 @@ class S {
     'This model is not available from the provider. Pick one from the list.',
   );
   String get autoRouter => _t('تلقائي (الراوتر الذكي)', 'Auto (smart router)');
+  String roleLine(String role, String value) => '$role: $value';
+  String get leaderRole => _t('القائد', 'Leader');
+  String get workerRole => _t('العامل', 'Worker');
+  String get debugRole => _t('مراجع الأخطاء', 'Debug reviewer');
+  String get fallbackRole => _t('الاحتياطي', 'Fallback');
+  String get notSet => _t('غير مفعّل', 'not set');
+  String get statusTitle =>
+      _t('الموديلز الشغالة دلوقتي:', 'Models in use right now:');
   String get leaderBadge => _t('قائد+عامل', 'leader+worker');
   String get routing => _t('القائد والراوتر', 'Leader & router');
   String get smartRouting => _t('الراوتر الذكي', 'Smart router');

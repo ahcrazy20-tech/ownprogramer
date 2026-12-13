@@ -24,6 +24,7 @@ import '../../domain/repomap/repo_map.dart';
 import '../../domain/supervisor/supervisor.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
+import '../../domain/status_question.dart';
 import '../../domain/tools/edit_guards.dart';
 import '../../domain/tools/tool_executor.dart';
 
@@ -219,6 +220,12 @@ class ChatController extends Notifier<ChatState> {
   Future<void> send(String text, {List<String> images = const []}) async {
     final t = text.trim();
     if (t.isEmpty && images.isEmpty) return;
+    if (state.running && images.isEmpty && isStatusQuestion(t)) {
+      // Answered at once from settings, even while a task is running.
+      _history.add(ChatMessage.note('${t.isEmpty ? '' : '❓ $t\n\n'}${statusText()}'));
+      state = state.copyWith(messages: List.of(_history));
+      return;
+    }
     if (state.running) {
       // Background queue: it starts right after the current task.
       if (images.isEmpty) state = state.copyWith(queue: [...state.queue, t]);
@@ -241,7 +248,43 @@ class ChatController extends Notifier<ChatState> {
     state = state.copyWith(queue: [...state.queue]..removeAt(i));
   }
 
+  /// Describes the configured leader / worker / reviewers from app settings
+  /// (the model is not asked, so the answer is always accurate).
+  String statusText() {
+    final settings = ref.read(settingsProvider);
+    final s = S(settings.languageCode);
+    String label(String id) {
+      final m = settings.modelById(id);
+      return m.model.isEmpty ? m.label : '${m.label} (${m.model})';
+    }
+
+    String chain(List<String> ids) => ids.isEmpty
+        ? s.notSet
+        : ids.where((i) => settings.models.any((m) => m.id == i)).map(label).join(' > ');
+    final worker = state.modelId == 'auto'
+        ? chain(settings.workerChain)
+        : label(state.modelId);
+    final fb = settings.fallbackModelId;
+    final dbg = settings.debugReviewerId;
+    return [
+      s.statusTitle,
+      s.roleLine(
+        s.leaderRole,
+        settings.leaderMode ? chain(settings.leaderChain) : s.notSet,
+      ),
+      s.roleLine(s.workerRole, worker),
+      s.roleLine(s.debugRole, dbg == null ? s.notSet : label(dbg)),
+      s.roleLine(s.fallbackRole, fb == null ? s.notSet : label(fb)),
+    ].join('\n');
+  }
+
   Future<void> _startTask(String t, List<String> images) async {
+    if (images.isEmpty && isStatusQuestion(t)) {
+      _history.add(ChatMessage.user(t));
+      _history.add(ChatMessage.note(statusText()));
+      state = state.copyWith(messages: List.of(_history));
+      return;
+    }
     final msg = ChatMessage.user(t, images: images);
     _history.add(msg);
     _session.turn++;

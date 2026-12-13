@@ -206,6 +206,15 @@ class ModelConfig {
       baseUrl: 'https://api.sambanova.ai/v1',
       dailyLimit: 20,
     ),
+    ModelConfig(
+      id: 'github-models',
+      label: 'GitHub Models',
+      kind: ProviderKind.openai,
+      model: 'openai/gpt-4.1',
+      keyRef: 'github-models',
+      baseUrl: 'https://models.github.ai/inference',
+      dailyLimit: 50,
+    ),
     ...leaderPresets,
     ModelConfig(
       id: 'custom',
@@ -221,4 +230,6 @@ class ModelConfig {
 /// Per-request token limits we know of for free tiers (null = unknown).
 /// Groq's on-demand tier allows 8000 tokens per request/minute for most models.
 int? knownRequestLimit(ModelConfig m) =>
-    m.baseUrl.contains('api.groq.com') ? 8000 : null;
+    m.baseUrl.contains('api.groq.com') || m.baseUrl.contains('models.github.ai')
+    ? 8000
+    : null;

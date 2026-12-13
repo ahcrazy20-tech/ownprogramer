@@ -12,7 +12,15 @@ class SecureStore {
   Future<String?> githubToken() => _s.read(key: _github);
   Future<void> setGithubToken(String? v) => _write(_github, v);
 
-  Future<String?> aiKey(String ref) => _s.read(key: _ai(ref));
+  /// GitHub Models uses the GitHub token (needs the "models" permission)
+  /// unless a separate key was saved for it.
+  Future<String?> aiKey(String ref) async {
+    final v = await _s.read(key: _ai(ref));
+    if ((v == null || v.isEmpty) && ref == 'github-models') {
+      return githubToken();
+    }
+    return v;
+  }
   Future<void> setAiKey(String ref, String? v) => _write(_ai(ref), v);
 
   Future<void> _write(String k, String? v) async {
