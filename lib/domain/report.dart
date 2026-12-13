@@ -24,7 +24,19 @@ class TurnReport {
       removed += int.parse(m.group(4)!);
     }
     final facts = DiffFacts.analyze(diffText);
-    final b = StringBuffer(t('📋 تقرير التطبيق (من الحقائق مش من كلام الموديل):', '📋 App report (from facts, not from the model):'));
+    final risk = _risk(
+      verification: verification,
+      failedEdits: failedEdits,
+      leaderApproved: leaderApproved,
+      debugApproved: debugApproved,
+      baselineBroken: baselineBroken,
+      factCount: facts.lines.length,
+      reverted: committedPaths.where((p) => !files.contains(p)).length,
+    );
+    final b = StringBuffer(
+      '${risk.$1} ${t(risk.$2, risk.$3)}\n',
+    );
+    b.write(t('📋 تقرير التطبيق (من الحقائق مش من كلام الموديل):', '📋 App report (from facts, not from the model):'));
     b.writeln();
     if (prNumber != null) b.writeln('• PR #$prNumber');
     if (requests > 0) b.writeln(t('• طلبات للموديل: $requests', '• Model requests: $requests'));
@@ -57,5 +69,30 @@ class TurnReport {
       b.writeln('• ⚠️ $f');
     }
     return b.toString().trimRight();
+  }
+
+  /// (badge, arabic, english) computed only from facts.
+  static (String, String, String) _risk({
+    required String verification,
+    required Map<String, String> failedEdits,
+    required bool? leaderApproved,
+    required bool? debugApproved,
+    required String? baselineBroken,
+    required int factCount,
+    required int reverted,
+  }) {
+    final built = verification.startsWith('✅');
+    final bad = failedEdits.isNotEmpty ||
+        leaderApproved == false ||
+        debugApproved == false ||
+        verification.contains('FAILED') ||
+        (verification.contains('CI fails') && baselineBroken == null);
+    if (bad) {
+      return ('🔴', 'خطر عالي: ما تدمجش قبل ما تراجع', 'High risk: do not merge before reviewing');
+    }
+    if (!built || factCount > 0 || reverted > 0 || baselineBroken != null) {
+      return ('🟡', 'خطر متوسط: مش متأكد منه ببناء حقيقي', 'Medium risk: not proven by a real build');
+    }
+    return ('🟢', 'خطر منخفض: البناء نجح والحقائق سليمة', 'Low risk: build passed and facts are clean');
   }
 }

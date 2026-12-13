@@ -62,6 +62,7 @@ void main() {
   phase1Tests();
   phase1bTests();
   phase1cTests();
+  phase3Tests();
   group('applyEdits', () {
     test('applies in order and keeps the rest', () {
       final out = applyEdits('a\nb\nc', [
@@ -640,6 +641,39 @@ void phase1cTests() {
       expect(r.content, contains('Nothing was committed'));
       expect(s.commits, isEmpty);
       expect(st.failedEdits, contains('b.kt'));
+    });
+  });
+}
+
+void phase3Tests() {
+  group('risk badge', () {
+    String report({
+      String verification = '✅ CI built and tested this branch and passed.',
+      Map<String, String> failed = const {},
+      bool? leader = true,
+      String? baseline,
+    }) => TurnReport.build(
+      arabic: false,
+      prNumber: 1,
+      diffText:
+          'FILE: a.kt (modified +1 -1)\n\n### a.kt (modified +1 -1)\n-a\n+b\n',
+      verification: verification,
+      failedEdits: failed,
+      leaderApproved: leader,
+      debugApproved: null,
+      baselineBroken: baseline,
+    );
+
+    test('green only when built and clean', () {
+      expect(report(), startsWith('🟢'));
+    });
+    test('yellow when unverified or baseline broken', () {
+      expect(report(verification: ''), startsWith('🟡'));
+      expect(report(baseline: 'x'), startsWith('🟡'));
+    });
+    test('red for failed edits or a rejecting leader', () {
+      expect(report(failed: {'a': 'x'}), startsWith('🔴'));
+      expect(report(leader: false), startsWith('🔴'));
     });
   });
 }

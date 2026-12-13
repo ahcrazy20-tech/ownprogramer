@@ -13,8 +13,8 @@ const taskTemplates = <TaskTemplate>[
     '🔧',
     'صلّح آخر build فشل',
     'Fix the last failed build',
-    'شوف آخر run فشل في GitHub Actions، اقرا اللوج، وصلّح المشكلة على فرع جديد وافتح PR.',
-    'Find the last failed GitHub Actions run, read its logs, fix the cause on a new branch and open a PR.',
+    'شوف آخر run فشل في GitHub Actions، اقرا اللوج، وصلّح أول خطأ حقيقي بس على فرع جديد وافتح PR. لو الفرع الرئيسي نفسه بيفشل في خطوة إعداد (زي keystore أو ملف google-services ناقص)، صلّح الإعداد ده الأول (مثلاً بتوليد ملف مؤقت داخل الـ workflow) من غير ما تغيّر إصدارات المكتبات.',
+    'Find the last failed GitHub Actions run, read its logs, fix only the first real error on a new branch and open a PR. If the default branch itself fails at a setup step (e.g. a missing keystore or google-services file), fix that setup first (e.g. generate a temporary file inside the workflow) without changing dependency versions.',
   ),
   TaskTemplate(
     '🛡️',
