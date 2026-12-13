@@ -293,4 +293,92 @@ class Foo {
       expect(r.isError, isFalse, reason: r.content);
     });
   });
+
+  group('verification gaps', () {
+    test('undeclared new identifier is found, declared ones are not', () {
+      const old = 'Text(text, fontSize = 12)\n';
+      final bad = undeclaredNewIdentifiers(
+        old,
+        'Text(text, fontSize = mushafFontSize)\n',
+      );
+      expect(bad, ['mushafFontSize']);
+      final ok = undeclaredNewIdentifiers(
+        old,
+        'val mushafFontSize = 20\nText(text, fontSize = mushafFontSize)\n',
+      );
+      expect(ok, isEmpty);
+      final other = undeclaredNewIdentifiers(
+        old,
+        'Text(text, fontSize = mushafFontSize)\n',
+        elsewhere: ['val mushafFontSize = MutableStateFlow(20)'],
+      );
+      expect(other, isEmpty);
+      // names inside strings and member accesses are ignored
+      expect(
+        undeclaredNewIdentifiers(old, 'x = "someFontSize" + a.otherSize\n'),
+        isEmpty,
+      );
+    });
+
+    test('edit that uses an undefined name is rejected', () async {
+      final s = FileScenario({'Screen.kt': 'Text(t, fontSize = 12)\n'});
+      final (ex, _) = await ready(s);
+      final r = await ex.execute(
+        call(ToolNames.editFile, {
+          'path': 'Screen.kt',
+          'edits': [
+            {'old_text': 'fontSize = 12', 'new_text': 'fontSize = mushafFontSize'},
+          ],
+          'commit_message': 'm',
+        }),
+        yes,
+      );
+      expect(r.isError, isTrue);
+      expect(r.content, contains('mushafFontSize'));
+      expect(s.commits, isEmpty);
+    });
+
+    test('open_pull_request is refused while an edit failed', () async {
+      final s = FileScenario({'a.kt': lines(10)});
+      final (ex, st) = await ready(s);
+      await ex.execute(
+        call(ToolNames.editFile, {
+          'path': 'a.kt',
+          'edits': [
+            {'old_text': 'missing text', 'new_text': 'x'},
+          ],
+          'commit_message': 'm',
+        }),
+        yes,
+      );
+      expect(st.failedEdits, contains('a.kt'));
+      final r = await ex.execute(
+        call(ToolNames.openPullRequest, {'title': 't', 'body': 'b'}),
+        yes,
+      );
+      expect(r.isError, isTrue);
+      expect(r.content, contains('FAILED'));
+    });
+
+    test('jobsNeverBuilt', () {
+      expect(
+        jobsNeverBuilt([
+          const JobInfo(1, 'build', 'failure', [
+            JobStep('Restore key', 'failure'),
+            JobStep('Build APK', 'skipped'),
+          ]),
+        ]),
+        isTrue,
+      );
+      expect(
+        jobsNeverBuilt([
+          const JobInfo(1, 'build', 'failure', [
+            JobStep('Set up', 'success'),
+            JobStep('Build APK', 'failure'),
+          ]),
+        ]),
+        isFalse,
+      );
+    });
+  });
 }

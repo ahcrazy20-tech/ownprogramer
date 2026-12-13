@@ -300,3 +300,63 @@ String analyzeJobs(List<JobInfo> jobs) {
   }
   return lines.join('\n');
 }
+
+final _camelRe = RegExp(r'(?<![\w.$@])([a-z][a-z0-9]*[A-Z]\w{2,})\b(?!\s*[:=(]|\s*->)');
+
+String _stripNoise(String code) => code
+    .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ')
+    .replaceAll(RegExp(r'//[^\n]*'), ' ')
+    .replaceAll(RegExp(r'"(?:\\.|[^"\\\n])*"'), '""')
+    .replaceAll(RegExp(r"'(?:\\.|[^'\\\n])*'"), "''");
+
+bool _declaredIn(String code, String name) {
+  final n = RegExp.escape(name);
+  return RegExp(
+        '\\b(?:val|var|fun|final|const|let|def|late|class|object|enum|typedef)\\s*(?:<[^>]*>\\s*)?(?:[\\w.<>?]+\\.)?$n\\b',
+      ).hasMatch(code) ||
+      RegExp('\\b$n\\s*[:=](?!=)').hasMatch(code) ||
+      RegExp('\\b[A-Z][\\w<>?,\\[\\]]*\\s+$n\\s*[,;)=]').hasMatch(code) ||
+      RegExp('\\b(?:int|double|bool|var|String)\\s+$n\\b').hasMatch(code) ||
+      RegExp('\\bimport\\b[^\\n]*\\b$n\\b').hasMatch(code);
+}
+
+/// camelCase identifiers that [newText] starts using (they do not occur in
+/// [oldText]) but that are not declared in the file or in [elsewhere]
+/// (other files written in this task). Catches things like
+/// `fontSize = mushafFontSize` with no `val mushafFontSize` anywhere.
+List<String> undeclaredNewIdentifiers(
+  String oldText,
+  String newText, {
+  Iterable<String> elsewhere = const [],
+}) {
+  final cleanNew = _stripNoise(newText);
+  final oldWords = RegExp(r'\w+').allMatches(oldText).map((m) => m.group(0)!).toSet();
+  final seen = <String>{};
+  final out = <String>[];
+  for (final m in _camelRe.allMatches(cleanNew)) {
+    final name = m.group(1)!;
+    if (!seen.add(name) || oldWords.contains(name)) continue;
+    if (_declaredIn(cleanNew, name)) continue;
+    if (elsewhere.any((t) => mentionsWord(t, name))) continue;
+    out.add(name);
+  }
+  return out;
+}
+
+/// True when a failed run never reached compile/test, so it proves nothing.
+bool jobsNeverBuilt(List<JobInfo> jobs) {
+  final buildRe = RegExp(r'build|compile|assemble|test|analy', caseSensitive: false);
+  for (final j in jobs) {
+    if (j.conclusion != 'failure') continue;
+    final failed = j.steps.where((s) => s.conclusion == 'failure').toList();
+    final first = failed.isEmpty ? '' : failed.first.name;
+    if (j.steps.any((s) => s.conclusion == 'skipped' && buildRe.hasMatch(s.name))) {
+      return true;
+    }
+    if (!buildRe.hasMatch(first) &&
+        !j.steps.any((s) => s.conclusion == 'success' && buildRe.hasMatch(s.name))) {
+      return true;
+    }
+  }
+  return false;
+}

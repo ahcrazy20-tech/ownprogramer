@@ -68,6 +68,14 @@ class SessionState {
   /// changes to existing files are expected (new files are never limited).
   bool allowLargeChange = false;
 
+  /// edit_file calls that failed (old_text not found / ambiguous), by path.
+  /// Cleared when a later edit of the same file succeeds.
+  final Map<String, String> failedEdits = {};
+
+  /// Text of files committed in this task (so new identifiers they define
+  /// are known to the undefined-identifier check).
+  final Map<String, String> writtenTexts = {};
+
   /// Require CI to pass before open_pull_request.
   bool testFirst = false;
   bool ciHintGiven = false;
@@ -444,7 +452,11 @@ class ToolExecutor {
     try {
       updated = applyEdits(old.text, edits);
     } on EditFailure catch (e) {
-      return ToolResult('${e.message} ($path)', isError: true);
+      state.failedEdits[path] = e.message;
+      return ToolResult(
+        '${e.message} ($path) The PR cannot be opened until this edit is fixed.',
+        isError: true,
+      );
     }
     return _commitChanges(branch, [
       FileChange(path: path, oldText: old.text, newText: updated),
@@ -498,6 +510,15 @@ class ToolExecutor {
         isError: true,
       );
     }
+    final undefined = await _undefinedIdentifiers(changes);
+    if (undefined.isNotEmpty) {
+      return ToolResult(
+        'Rejected: the new code uses names that are not defined or imported '
+        'anywhere (it will not compile):\n${undefined.join('\n')}\n'
+        'Define them (in the same commit), or use names that exist.',
+        isError: true,
+      );
+    }
     final outOfScope = [
       for (final c in changes)
         if (c.oldText != null && c.oldText != c.newText && !_inScope(c.path))
@@ -528,10 +549,53 @@ class ToolExecutor {
       message,
     );
     state.commitsThisTurn++;
+    for (final c in changes) {
+      state.failedEdits.remove(c.path);
+      final t = c.newText;
+      if (t != null) {
+        state.writtenTexts[c.path] = t;
+        if (state.writtenTexts.length > 80) {
+          state.writtenTexts.remove(state.writtenTexts.keys.first);
+        }
+      }
+    }
     return ToolResult(
       'Committed ${changes.length} file(s) to $branch (${sha.substring(0, 7)}). '
       'Not verified yet: this does not prove the code compiles; use check_branch_ci.',
     );
+  }
+
+  /// New names used by edits of existing files that are defined nowhere.
+  Future<List<String>> _undefinedIdentifiers(List<FileChange> changes) async {
+    final out = <String>[];
+    var searches = 0;
+    for (final c in changes) {
+      final o = c.oldText, n = c.newText;
+      if (o == null || n == null || o == n) continue;
+      final elsewhere = [
+        for (final e in state.writtenTexts.entries)
+          if (e.key != c.path) e.value,
+        for (final other in changes)
+          if (other.path != c.path && other.newText != null) other.newText!,
+      ];
+      for (final name in undeclaredNewIdentifiers(o, n, elsewhere: elsewhere)) {
+        var known = false;
+        if (searches++ < 6) {
+          try {
+            final hits = await github.searchCode(repo, name);
+            known = hits.any(
+              (h) => (h['snippet'] ?? '').isEmpty || mentionsWord(h['snippet']!, name),
+            );
+          } catch (_) {
+            known = true; // search unavailable: do not block on a guess
+          }
+        } else {
+          known = true;
+        }
+        if (!known) out.add('- "$name" in ${c.path}');
+      }
+    }
+    return out;
   }
 
   /// Declarations removed by [changes] that other code still refers to.
@@ -655,6 +719,16 @@ class ToolExecutor {
     final branch = _checkedBranch();
     final title = _reqStr(a, 'title');
     final body = (a['body'] as String?) ?? '';
+    if (state.failedEdits.isNotEmpty) {
+      return ToolResult(
+        'Cannot open the PR: these edits FAILED and are missing from the branch: '
+        '${state.failedEdits.keys.join(', ')}. Re-read each file and redo the edit '
+        'with edit_file. If you cannot, tell the user the work is incomplete '
+        'instead of opening a PR that claims it is done. The PR description '
+        'must only describe changes that are really in the diff.',
+        isError: true,
+      );
+    }
     if (await github.aheadBy(repo, branch) == 0) {
       return const ToolResult(
         'The branch has no commits yet; commit changes first.',
