@@ -12,6 +12,7 @@ class TurnReport {
     required bool? leaderApproved,
     required bool? debugApproved,
     String? baselineBroken,
+    Set<String> committedPaths = const {},
   }) {
     String t(String ar, String en) => arabic ? ar : en;
     final files = <String>[];
@@ -36,6 +37,15 @@ class TurnReport {
     }
     if (failedEdits.isNotEmpty) {
       b.writeln(t('• ❌ تعديلات فشلت: ${failedEdits.keys.join(', ')}', '• ❌ Failed edits: ${failedEdits.keys.join(', ')}'));
+    }
+    final reverted = committedPaths.where((p) => !files.contains(p)).toList();
+    if (reverted.isNotEmpty) {
+      b.writeln(
+        t(
+          '• ⚠️ تعديلات اتعملت وبعدين اتلغت (الملف رجع زي ما كان): ${reverted.join(', ')}',
+          '• ⚠️ Edited and then undone (file ended up unchanged): ${reverted.join(', ')}',
+        ),
+      );
     }
     final rev = leaderApproved == null
         ? t('لم تتم', 'not run')

@@ -29,6 +29,9 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - At the start of each chat the app checks whether the default branch already fails CI and warns the user (offer: fix CI setup first).
 - The app posts a final report (`TurnReport`) from facts after every turn with commits; reviewers get CI facts too. Merge is blocked while CI is red (unless baseline was already broken).
 - `edit_file` matching is whitespace tolerant and failed matches show the closest lines; edits that unbalance brackets or break JSON are rejected. Groq-size (<12K request limit) models are skipped as workers for non-light tasks.
+- CI failures show the FIRST real errors (`extractFirstErrors`) to the worker; the gate also compares with the default branch: same errors = baseline, an earlier failing stage (e.g. plugin resolution where main reached compile) = regression and the PR is refused.
+- Dependency/plugin/version lines in build files may only change when a CI error, the plan or the user's request names them, and new versions must exist in Maven Central / Google / Gradle Plugin Portal / pub.dev (`VersionChecker`; offline = no block).
+- The final report lists edits that were committed and then undone.
 
 ## Quality gates
 - `flutter analyze` must be clean and `flutter test` green before merging.

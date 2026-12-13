@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../../core/errors.dart';
+import '../../core/log_errors.dart';
 import '../../domain/entities.dart';
 
 /// Pending change for [GitHubService.commitFiles]. `content == null` deletes.
@@ -742,6 +743,21 @@ class GitHubService {
     return r.data ?? '';
   }
 
+  /// First real errors (compiler, Gradle, tests) of a failed run.
+  Future<List<String>> failingErrors(RepoRef repo, int runId) async {
+    final out = <String>[];
+    try {
+      final jobs = await listJobs(repo, runId);
+      for (final job in jobs.where((j) => j.conclusion == 'failure')) {
+        final logs = await jobLogs(repo, job.id);
+        out.addAll(extractFirstErrors(logs));
+      }
+    } on DioException {
+      // Logs unavailable: caller falls back to the tail.
+    }
+    return out.take(6).toList();
+  }
+
   /// Returns only the tail of the failing step(s) of a run, to save tokens.
   Future<String> failingLogTail(
     RepoRef repo,
@@ -763,6 +779,7 @@ class GitHubService {
       }
       buf
         ..writeln('### Job "${job.name}" - failed step: $stepName')
+        ..writeln(_firstErrorsBlock(logs))
         ..writeln(tailOfLog(logs, maxChars: maxChars ~/ failed.length))
         ..writeln();
     }
@@ -770,6 +787,13 @@ class GitHubService {
   }
 
   // ------------------------------------------------------------------ helpers
+
+  static String _firstErrorsBlock(String logs) {
+    final e = extractFirstErrors(logs);
+    if (e.isEmpty) return '';
+    return 'FIRST ERRORS (fix the first one first; do not guess):\n'
+        '${e.map((x) => '- $x').join('\n')}\n--- log tail ---';
+  }
 
   static final _ts = RegExp(r'^\d{4}-\d{2}-\d{2}T[\d:.]+Z ');
 

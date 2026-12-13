@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../core/errors.dart';
+import '../../core/log_errors.dart';
 import '../../core/secret_scanner.dart';
 import '../../data/github/github_service.dart';
 import '../agent/approval.dart';
@@ -76,6 +77,15 @@ class SessionState {
   /// are known to the undefined-identifier check).
   final Map<String, String> writtenTexts = {};
 
+  /// First real errors of the latest failing CI run seen (log facts).
+  String ciErrors = '';
+
+  /// The user's request is about dependencies / versions.
+  bool allowDependencyChange = false;
+
+  /// Every path committed in this task (to report edits that were undone).
+  final Set<String> committedPaths = {};
+
   /// Verification line for the PR body / final report, set by the build gate.
   String verification = '';
 
@@ -121,7 +131,11 @@ class ToolExecutor {
     this.maxFileChars = 15000,
     this.maxListEntries = 150,
     this.pollInterval = const Duration(seconds: 4),
+    this.versionExists,
   });
+
+  /// Checks a dependency version in public registries (null = offline).
+  final Future<bool?> Function(DepRef dep)? versionExists;
 
   final GitHubService github;
   final RepoRef repo;
@@ -531,6 +545,36 @@ class ToolExecutor {
         );
       }
     }
+    for (final c in changes) {
+      final n = c.newText;
+      if (n == null || c.oldText == n || !isBuildFile(c.path)) continue;
+      final dep = dependencyChangeProblem(
+        path: c.path,
+        diff: c.diff,
+        ciErrors: state.ciErrors,
+        plan: state.plan,
+        userAsked: state.allowDependencyChange,
+      );
+      if (dep != null) return ToolResult(dep, isError: true);
+      final check = versionExists;
+      if (check != null) {
+        final oldDeps = c.oldText == null
+            ? <String>{}
+            : extractDeps(c.path, c.oldText!).map((d) => d.toString()).toSet();
+        for (final d in extractDeps(c.path, n)) {
+          if (oldDeps.contains(d.toString())) continue;
+          if (await check(d) == false) {
+            return ToolResult(
+              'Rejected: version ${d.version} of ${d.name} does not exist in the '
+              'public registries (Maven Central / Google / Gradle Plugin Portal / '
+              'pub.dev). Do not guess versions: keep the current one or use a '
+              'version you can see in the repo.',
+              isError: true,
+            );
+          }
+        }
+      }
+    }
     final undefined = await _undefinedIdentifiers(changes);
     if (undefined.isNotEmpty) {
       return ToolResult(
@@ -571,6 +615,7 @@ class ToolExecutor {
     );
     state.commitsThisTurn++;
     for (final c in changes) {
+      state.committedPaths.add(c.path);
       state.failedEdits.remove(c.path);
       final t = c.newText;
       if (t != null) {
@@ -803,26 +848,40 @@ class ToolExecutor {
           isError: true,
         );
       case CiState.failure:
-        final base = state.baselineBroken ?? await _baselineFailure(branch);
-        if (base != null) {
-          state.baselineBroken = base;
+        final ctx = await _failureContext(branch);
+        if (ctx.errors.isNotEmpty) state.ciErrors = ctx.errors.join('\n');
+        final errBlock = ctx.errors.isEmpty
+            ? ''
+            : '\nFIRST ERRORS on the branch (fix the first one; never guess):\n'
+                '${ctx.errors.map((e) => '- $e').join('\n')}';
+        if (ctx.regression != null) {
+          state.gateFailures++;
+          return ToolResult(
+            'Build gate: your change made the build WORSE. ${ctx.regression}$errBlock\n'
+            'Undo the dependency/plugin/version/setup changes (restore the original '
+            'text with edit_file) and fix only the source error.',
+            isError: true,
+          );
+        }
+        if (ctx.baseline != null) {
+          state.baselineBroken = ctx.baseline;
           state.verification =
               '⚠️ CI fails on this branch, but it was already failing on '
-              '${repo.defaultBranch} before this change: $base. This change is NOT verified by a build.';
+              '${repo.defaultBranch} before this change: ${ctx.baseline}. This change is NOT verified by a build.';
           return null;
         }
         state.gateFailures++;
         if (state.gateFailures > maxAutoFixAttempts) {
-          return const ToolResult(
+          return ToolResult(
             'Build gate: CI keeps failing after several fix attempts. Do NOT open '
-            'the PR. Tell the user exactly which step fails and stop.',
+            'the PR. Tell the user exactly which step fails and stop.$errBlock',
             isError: true,
           );
         }
         return ToolResult(
           'Build gate: CI is failing on the branch (attempt ${state.gateFailures}/$maxAutoFixAttempts). '
-          'Call get_run_logs on the failing run, fix the FIRST error with edit_file, '
-          'wait for CI (check_branch_ci) and only then open the PR.',
+          'Fix the FIRST error below with edit_file (no dependency or version '
+          'changes unless the error names them), wait for CI (check_branch_ci) and only then open the PR.$errBlock',
           isError: true,
         );
       case CiState.none:
@@ -842,37 +901,64 @@ class ToolExecutor {
     }
   }
 
-  /// If the default branch's latest run of the failing workflow stops at the
-  /// same step as the branch's, describes it; otherwise null.
-  Future<String?> _baselineFailure(String branch) async {
+  /// Compares the failing branch run with the default branch's: same errors
+  /// (baseline, not this change's fault), or an EARLIER failing stage
+  /// (regression: e.g. plugin resolution fails where main reached compile).
+  Future<({List<String> errors, String? baseline, String? regression})>
+  _failureContext(String branch) async {
+    List<String> mineErrors = const [];
     try {
       final mine = (await github.listRuns(repo, branch: branch, perPage: 5))
           .where((r) => r.isCompleted)
           .toList();
+      if (mine.isEmpty || !mine.first.isFailure) {
+        return (errors: mineErrors, baseline: null, regression: null);
+      }
+      mineErrors = await github.failingErrors(repo, mine.first.id);
       final main = (await github.listRuns(
         repo,
         branch: repo.defaultBranch,
         perPage: 5,
       )).where((r) => r.isCompleted).toList();
-      if (mine.isEmpty || main.isEmpty) return null;
-      final m = mine.first, d = main.first;
-      if (!m.isFailure || !d.isFailure || m.name != d.name) return null;
-      String firstFail(List<JobInfo> jobs) {
-        for (final j in jobs) {
-          for (final st in j.steps) {
-            if (st.conclusion == 'failure') return '${j.name} / ${st.name}';
-          }
-        }
-        return '';
+      if (main.isEmpty || !main.first.isFailure || main.first.name != mine.first.name) {
+        return (errors: mineErrors, baseline: null, regression: null);
       }
-      final a = firstFail(await github.listJobs(repo, m.id));
-      final b = firstFail(await github.listJobs(repo, d.id));
-      if (a.isEmpty || a != b) return null;
-      return 'fails at "$a"';
+      final mainErrors = await github.failingErrors(repo, main.first.id);
+      if (mineErrors.isEmpty || mainErrors.isEmpty) {
+        return (errors: mineErrors, baseline: null, regression: null);
+      }
+      final sm = buildStage(mineErrors), sd = buildStage(mainErrors);
+      if (sm < sd) {
+        return (
+          errors: mineErrors,
+          baseline: null,
+          regression:
+              '${repo.defaultBranch} fails at stage ${_stageName(sd)} '
+              '(${mainErrors.first}) but this branch dies EARLIER at ${_stageName(sm)}.',
+        );
+      }
+      final mainSet = mainErrors.map(normalizeError).toSet();
+      final fresh = mineErrors
+          .where((e) => !mainSet.contains(normalizeError(e)))
+          .toList();
+      if (fresh.isEmpty) {
+        return (
+          errors: mineErrors,
+          baseline: 'same errors as ${repo.defaultBranch}: ${mainErrors.first}',
+          regression: null,
+        );
+      }
+      return (errors: fresh, baseline: null, regression: null);
     } catch (_) {
-      return null;
+      return (errors: mineErrors, baseline: null, regression: null);
     }
   }
+
+  static String _stageName(int s) => switch (s) {
+    1 => 'setup / dependency or plugin resolution',
+    2 => 'compile',
+    _ => 'tests / packaging',
+  };
 
   String _normalize(String path) {
     final p = path.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
@@ -963,6 +1049,8 @@ class ToolExecutor {
     String head = '';
     try {
       head = '${await _ciAnalysis(await github.getRun(repo, id))}\n\n';
+      final errs = await github.failingErrors(repo, id);
+      if (errs.isNotEmpty) state.ciErrors = errs.join('\n');
     } catch (_) {}
     return ToolResult('$head${await github.failingLogTail(repo, id)}');
   }

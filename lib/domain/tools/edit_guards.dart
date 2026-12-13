@@ -478,3 +478,107 @@ bool jobsNeverBuilt(List<JobInfo> jobs) {
   }
   return false;
 }
+
+/// A dependency / plugin version the worker wrote into a build file.
+class DepRef {
+  const DepRef(this.kind, this.name, this.version);
+  final String kind; // maven | plugin | pub
+  final String name;
+  final String version;
+  @override
+  String toString() => '$name:$version';
+}
+
+final _buildFileRe = RegExp(
+  r'(^|/)(build\.gradle(\.kts)?|settings\.gradle(\.kts)?|libs\.versions\.toml|pubspec\.yaml|pom\.xml|package\.json)$',
+);
+
+bool isBuildFile(String path) => _buildFileRe.hasMatch(path);
+
+final _mavenRe = RegExp(r'''["']([\w.\-]+):([\w.\-]+):([\w.\-+]*\d[\w.\-+]*)["']''');
+final _pluginRe = RegExp(
+  r'''(?:id\s*\(\s*|id\s+)["']([\w.\-]+)["']\s*\)?\s*version\s*["']([^"']+)["']''',
+);
+final _pubRe = RegExp(r'^\s{2}([a-z][a-z0-9_]*):\s*\^?(\d+\.\d+\.\d+[\w.\-+]*)\s*$');
+
+/// Dependencies with explicit versions found in [text] (added lines).
+List<DepRef> extractDeps(String path, String text) {
+  final out = <DepRef>[];
+  if (path.endsWith('pubspec.yaml')) {
+    for (final l in text.split('\n')) {
+      final m = _pubRe.firstMatch(l);
+      if (m != null) out.add(DepRef('pub', m.group(1)!, m.group(2)!));
+    }
+    return out;
+  }
+  for (final m in _mavenRe.allMatches(text)) {
+    out.add(DepRef('maven', '${m.group(1)}:${m.group(2)}', m.group(3)!));
+  }
+  for (final m in _pluginRe.allMatches(text)) {
+    final id = m.group(1)!;
+    out.add(DepRef('plugin', id, m.group(2)!));
+  }
+  return out;
+}
+
+const _genericWords = {
+  'version', 'implementation', 'plugin', 'plugins', 'classpath', 'api',
+  'kapt', 'debug', 'release', 'android', 'kotlin', 'build', 'gradle', 'dependencies',
+  'testimplementation', 'androidtestimplementation', 'alias', 'apply', 'false',
+};
+
+/// Words that identify what a changed build-file line is about.
+Set<String> _depTokens(Iterable<String> lines) {
+  final out = <String>{};
+  for (final l in lines) {
+    for (final m in RegExp(r'[A-Za-z][A-Za-z0-9_.\-]{3,}').allMatches(l)) {
+      for (final part in m.group(0)!.split(RegExp(r'[.\-:_]'))) {
+        final w = part.toLowerCase();
+        if (w.length >= 3 && !_genericWords.contains(w) && !RegExp(r'^\d').hasMatch(w)) {
+          out.add(w);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/// Dependency/version edits are the classic way a small task breaks the
+/// build. Returns a rejection message unless the CI errors, the plan or the
+/// user's request justify the change.
+String? dependencyChangeProblem({
+  required String path,
+  required DiffResult diff,
+  required String ciErrors,
+  required String plan,
+  required bool userAsked,
+}) {
+  if (!isBuildFile(path) || userAsked) return null;
+  final changed = [
+    for (final l in diff.lines)
+      if (l.kind != DiffKind.same &&
+          RegExp(r'version|id\s*\(|implementation|api\s*\(|classpath|plugin|ksp|kapt|alias|^\s{2,}[a-z_]+:\s*\^?\d', caseSensitive: false)
+              .hasMatch(l.text))
+        l.text,
+  ];
+  if (changed.isEmpty) return null;
+  final tokens = _depTokens(changed);
+  final haystack = '${ciErrors.toLowerCase()}\n${plan.toLowerCase()}';
+  if (tokens.any(haystack.contains)) return null;
+  return 'Rejected: $path changes dependency/plugin/version lines '
+      '(${changed.take(3).map((l) => l.trim()).join(' | ')}) but no CI error or '
+      'plan step is about them. Do not touch build files or versions to fix '
+      'unrelated errors, and never guess version numbers. Fix the first real '
+      'compile error in the source instead.';
+}
+
+/// True when the user's request itself is about dependencies/versions.
+bool intentAllowsDependencyChange(String text) {
+  final t = text.toLowerCase();
+  const words = [
+    'dependency', 'dependencies', 'library', 'upgrade', 'update version',
+    'gradle', 'plugin', 'package', 'مكتبة', 'مكتبه', 'اعتمادية', 'اصدار', 'إصدار',
+    'ترقية', 'حدث الاصدار',
+  ];
+  return words.any(t.contains);
+}
