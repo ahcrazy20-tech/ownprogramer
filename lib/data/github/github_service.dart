@@ -396,7 +396,18 @@ class GitHubService {
       '${_r(repo)}/compare/${_encodeRef(repo.defaultBranch)}...${_encodeRef(branch)}',
     ) as Map;
     final buf = StringBuffer();
-    for (final f in ((j['files'] as List?) ?? [])) {
+    final all = ((j['files'] as List?) ?? []);
+    if (all.isNotEmpty) {
+      buf.writeln('FILES CHANGED (${all.length}):');
+      for (final f in all.take(80)) {
+        final m = f as Map;
+        buf.writeln(
+          'FILE: ${m['filename']} (${m['status']} +${m['additions']} -${m['deletions']})',
+        );
+      }
+      buf.writeln();
+    }
+    for (final f in all) {
       final m = f as Map;
       var patch = (m['patch'] as String?) ?? '(no textual patch)';
       if (patch.length > perFile) {

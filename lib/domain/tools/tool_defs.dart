@@ -17,6 +17,7 @@ class ToolNames {
   static const readFile = 'read_file';
   static const searchCode = 'search_code';
   static const createOrUpdateFiles = 'create_or_update_files';
+  static const editFile = 'edit_file';
   static const deleteFile = 'delete_file';
   static const createBranch = 'create_branch';
   static const openPullRequest = 'open_pull_request';
@@ -27,7 +28,7 @@ class ToolNames {
   static const remember = 'remember';
   static const checkBranchCi = 'check_branch_ci';
 
-  static const writes = {createOrUpdateFiles, deleteFile};
+  static const writes = {createOrUpdateFiles, editFile, deleteFile};
 }
 
 /// All worker tools, defined once. Providers adapt this list to their format.
@@ -63,8 +64,9 @@ final List<ToolSpec> workerTools = [
   ),
   ToolSpec(
     ToolNames.createOrUpdateFiles,
-    'Create or overwrite files in ONE commit on the working branch. '
-    'Always send the full new content of each file. The user must approve.',
+    'Create NEW files (full content) in ONE commit on the working branch. '
+    'To change an EXISTING file use edit_file instead: overwriting a big existing '
+    'file is rejected. The user must approve.',
     _obj(
       {
         'files': {
@@ -81,6 +83,31 @@ final List<ToolSpec> workerTools = [
         'commit_message': _str('Short commit message'),
       },
       ['files', 'commit_message'],
+    ),
+  ),
+  ToolSpec(
+    ToolNames.editFile,
+    'Patch an EXISTING file with search/replace edits (default way to change code). '
+    'Each old_text must match the file exactly once (copy it verbatim from read_file, '
+    'with enough surrounding lines to be unique); it is replaced by new_text. '
+    'Edits apply in order. The user must approve.',
+    _obj(
+      {
+        'path': _str('File path'),
+        'edits': {
+          'type': 'array',
+          'description': 'Search/replace edits.',
+          'items': _obj(
+            {
+              'old_text': _str('Exact existing text to replace'),
+              'new_text': _str('Replacement text'),
+            },
+            ['old_text', 'new_text'],
+          ),
+        },
+        'commit_message': _str('Short commit message'),
+      },
+      ['path', 'edits', 'commit_message'],
     ),
   ),
   ToolSpec(

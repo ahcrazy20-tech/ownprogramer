@@ -1,0 +1,302 @@
+/// Pure helpers behind the "safe edits" rules: patch application, task-size
+/// intent, declared-symbol extraction and diff facts for the reviewers.
+library;
+
+import '../../core/line_diff.dart';
+import '../entities.dart';
+
+class EditFailure implements Exception {
+  EditFailure(this.message);
+  final String message;
+}
+
+/// Applies search/replace edits in order. Every `old_text` must occur exactly
+/// once in the (already edited) text.
+String applyEdits(String text, List<Map<String, String>> edits) {
+  var out = text;
+  for (var i = 0; i < edits.length; i++) {
+    final oldT = edits[i]['old_text'] ?? '';
+    final newT = edits[i]['new_text'] ?? '';
+    if (oldT.isEmpty) {
+      throw EditFailure('Edit ${i + 1}: old_text is empty.');
+    }
+    final first = out.indexOf(oldT);
+    if (first < 0) {
+      throw EditFailure(
+        'Edit ${i + 1}: old_text was not found. It must match the file '
+        'exactly, including whitespace and indentation. Re-read the file '
+        '(read_file with start_line/end_line) and copy the lines verbatim.',
+      );
+    }
+    if (out.indexOf(oldT, first + 1) >= 0) {
+      throw EditFailure(
+        'Edit ${i + 1}: old_text matches more than once. Include more '
+        'surrounding lines so it is unique.',
+      );
+    }
+    out = out.replaceRange(first, first + oldT.length, newT);
+  }
+  return out;
+}
+
+/// True when the user's request is big enough (new app, big feature, explicit
+/// rewrite) that large changes to existing files are expected.
+bool intentAllowsLargeChange(String text) {
+  final t = text.toLowerCase();
+  const words = [
+    'rewrite',
+    'refactor',
+    'from scratch',
+    'whole app',
+    'entire app',
+    'new app',
+    'build an app',
+    'build a app',
+    'create an app',
+    'create a app',
+    'full app',
+    'complete app',
+    'redesign',
+    'migrate',
+    'اعادة كتابة',
+    'إعادة كتابة',
+    'اعد كتابة',
+    'أعد كتابة',
+    'من الصفر',
+    'من الاول',
+    'ريفاكتور',
+    'تطبيق كامل',
+    'تطبيق جديد',
+    'ابني تطبيق',
+    'ابنيلي تطبيق',
+    'اعمل تطبيق',
+    'اعملي تطبيق',
+    'انشئ تطبيق',
+    'عايز اعمل تطبيق',
+    'عايز ابني تطبيق',
+  ];
+  return words.any(t.contains);
+}
+
+const _keywords = {
+  'if',
+  'for',
+  'while',
+  'switch',
+  'return',
+  'else',
+  'catch',
+  'when',
+  'new',
+  'await',
+  'throw',
+  'super',
+  'this',
+};
+
+final _declRe = RegExp(
+  r'^( {0,4}|\t{0,2})(?:[\w@]+\s+){0,4}?'
+  r'(?:fun|val|var|class|object|interface|def|function|enum|typedef|struct)\s+'
+  r'(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?([A-Za-z_]\w*)',
+  multiLine: true,
+);
+
+final _methodRe = RegExp(
+  r'^( {0,4}|\t{0,2})(?:(?:static|final|async|override|abstract|public|protected|external)\s+)*'
+  r'[\w<>\[\]?,.]+\s+([A-Za-z_]\w*)\s*\([^;{]*\)\s*(?:async\s*)?(?:\{|=>)',
+  multiLine: true,
+);
+
+/// Public top-level / member names declared in [code] (heuristic, any of
+/// Kotlin, Dart, Java, TS). Private names and very short ones are skipped.
+Set<String> declaredSymbols(String code) {
+  final out = <String>{};
+  void take(RegExpMatch m, int group) {
+    final name = m.group(group)!;
+    final line = code.substring(
+      code.lastIndexOf('\n', m.start == 0 ? 0 : m.start) + 1,
+      code.indexOf('\n', m.end) < 0 ? code.length : code.indexOf('\n', m.end),
+    );
+    if (name.length < 4 || name.startsWith('_')) return;
+    if (_keywords.contains(name)) return;
+    if (RegExp(r'\bprivate\b').hasMatch(line)) return;
+    out.add(name);
+  }
+
+  for (final m in _declRe.allMatches(code)) {
+    take(m, 2);
+  }
+  for (final m in _methodRe.allMatches(code)) {
+    take(m, 2);
+  }
+  return out;
+}
+
+/// Names declared in [oldText] that no longer exist in [newText].
+List<String> removedSymbols(String oldText, String? newText) {
+  final before = declaredSymbols(oldText);
+  final after = newText == null ? <String>{} : declaredSymbols(newText);
+  return (before.difference(after).toList()..sort());
+}
+
+bool mentionsWord(String text, String name) =>
+    RegExp('\\b${RegExp.escape(name)}\\b').hasMatch(text);
+
+/// Facts about a unified diff computed by the app, so reviewers do not have
+/// to guess: big deletions, rewritten files, removed declarations.
+class DiffFacts {
+  DiffFacts._(this.lines);
+
+  final List<String> lines;
+
+  bool isTruncated = false;
+
+  /// Files that lost declarations: file -> names.
+  final Map<String, List<String>> removedDecls = {};
+
+  /// Problems the app itself found that must be fixed before approval.
+  final List<String> blockers = [];
+
+  bool get isEmpty => lines.isEmpty;
+  String render() => lines.map((l) => '- $l').join('\n');
+
+  static final _fileRe = RegExp(r'^### (.+?) \((\w+) \+(\d+) -(\d+)\)\s*$');
+
+  /// Parses the output format of `GitHubService.diffAgainstDefault`.
+  static DiffFacts analyze(String diffText, {bool allowLarge = false}) {
+    final facts = <String>[];
+    final blockers = <String>[];
+    final removedDecls = <String, List<String>>{};
+    final shown = <String>{};
+    final summary = <String, String>{};
+    String? file;
+    String status = '';
+    var added = 0, removed = 0;
+    final buf = <String>[];
+
+    void flush() {
+      if (file == null) return;
+      final f = file;
+      shown.add(f);
+      if (status == 'removed') {
+        facts.add('$f was DELETED ($removed lines).');
+      } else if (status == 'modified' && removed + added > 0) {
+        if (removed >= 40 && removed >= added * 2) {
+          facts.add(
+            '$f loses a lot: +$added/-$removed lines. Check nothing needed was dropped.',
+          );
+        }
+        if (!allowLarge && removed >= 80) {
+          blockers.add(
+            '$f: $removed lines removed (+$added). Too big for a small task: '
+            'undo the deletion and make a small patch with edit_file.',
+          );
+        }
+        if (removed >= 60 && added >= 60) {
+          facts.add('$f is a large rewrite (+$added/-$removed).');
+        }
+      }
+      final rm = declaredSymbols(
+        buf.where((l) => l.startsWith('-')).map((l) => l.substring(1)).join('\n'),
+      );
+      final ad = declaredSymbols(
+        buf.where((l) => l.startsWith('+')).map((l) => l.substring(1)).join('\n'),
+      );
+      final gone = rm.difference(ad).toList()..sort();
+      if (gone.isNotEmpty) {
+        removedDecls[f] = gone;
+        facts.add(
+          '$f no longer declares: ${gone.take(8).join(', ')} — verify no other file uses them.',
+        );
+      }
+    }
+
+    final summaryRe = RegExp(r'^FILE: (.+?) \((\w+) \+(\d+) -(\d+)\)\s*$');
+    for (final raw in diffText.split('\n')) {
+      final sm = summaryRe.firstMatch(raw);
+      if (sm != null) {
+        summary[sm.group(1)!] = '${sm.group(2)} +${sm.group(3)} -${sm.group(4)}';
+        continue;
+      }
+      final m = _fileRe.firstMatch(raw);
+      if (m != null) {
+        flush();
+        file = m.group(1);
+        status = m.group(2)!;
+        added = int.parse(m.group(3)!);
+        removed = int.parse(m.group(4)!);
+        buf.clear();
+      } else {
+        buf.add(raw);
+      }
+    }
+    flush();
+    final truncated = diffText.contains('truncated');
+    for (final e in summary.entries) {
+      if (!shown.contains(e.key)) {
+        facts.add('${e.key} (${e.value}) is NOT shown in the diff below (cut off).');
+      }
+    }
+    if (truncated) {
+      facts.add(
+        'The diff below is INCOMPLETE (truncated): you cannot see all of it.',
+      );
+      if (!allowLarge) {
+        blockers.add(
+          'The change is too large to review in full for a small task. Split it '
+          'into smaller, focused commits (patch only what is needed).',
+        );
+      }
+    }
+    final r = DiffFacts._(facts)
+      ..isTruncated = truncated
+      ..blockers.addAll(blockers)
+      ..removedDecls.addAll(removedDecls);
+    return r;
+  }
+}
+
+/// Fraction of [oldText] lines removed by [diff].
+double removedRatio(String oldText, DiffResult diff) {
+  final total = '\n'.allMatches(oldText).length + 1;
+  return diff.removed / total;
+}
+
+int lineCount(String text) => '\n'.allMatches(text).length + 1;
+
+/// Plain-language reading of a run's jobs: which step failed and, crucially,
+/// whether the build / test steps never ran (so the run says nothing about
+/// the code).
+String analyzeJobs(List<JobInfo> jobs) {
+  final lines = <String>[];
+  final buildRe = RegExp(
+    r'build|compile|assemble|test|analy|lint',
+    caseSensitive: false,
+  );
+  for (final j in jobs) {
+    final failed = j.steps.where((s) => s.conclusion == 'failure').toList();
+    if (failed.isEmpty && j.conclusion != 'failure') continue;
+    final skipped = [
+      for (final s in j.steps)
+        if (s.conclusion == 'skipped' && buildRe.hasMatch(s.name)) s.name,
+    ];
+    final first = failed.isEmpty ? 'unknown step' : failed.first.name;
+    lines.add('Job "${j.name}" failed at step "$first".');
+    final ranBuild = j.steps.any(
+      (s) => s.conclusion == 'success' && buildRe.hasMatch(s.name),
+    );
+    if (skipped.isNotEmpty) {
+      lines.add(
+        'Steps that NEVER RAN: ${skipped.join(', ')}. Compile/tests did not '
+        'run, so this failure says nothing about whether the code is correct '
+        '(it is a setup/signing/infra problem). Do NOT claim the code is fine '
+        'or broken from this alone.',
+      );
+    } else if (!ranBuild && !buildRe.hasMatch(first)) {
+      lines.add(
+        'No build/test step succeeded before the failure; the code was not verified.',
+      );
+    }
+  }
+  return lines.join('\n');
+}
