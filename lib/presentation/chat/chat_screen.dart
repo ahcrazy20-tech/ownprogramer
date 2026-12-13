@@ -166,12 +166,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             Text(widget.repo.name, style: const TextStyle(fontSize: 16)),
             Text(
               [
-                if (settings.leaderMode) s.leaderBadge,
+                if (settings.leaderMode) ...[
+                  '${s.leaderRole}: ${_shortModel(settings, settings.leaderChain)}',
+                ],
+                '${s.workerRole}: ${st.modelId == 'auto' ? _shortModel(settings, settings.workerChain) : settings.modelById(st.modelId).label}',
                 if (st.branch != null) st.branch!,
                 budget > 0
                     ? '${st.chatTokens}/$budget'
                     : s.tokens(st.chatTokens),
               ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -604,6 +609,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 }
 
 /// Merge bar: CI status of the chat's PR and an in-app merge button.
+String _shortModel(AppSettings s, List<String> chain) {
+  for (final id in chain) {
+    if (s.models.any((m) => m.id == id)) return s.modelById(id).label;
+  }
+  return '-';
+}
+
 class _PrBar extends ConsumerStatefulWidget {
   const _PrBar({required this.repo, required this.number, required this.busy});
   final RepoRef repo;
