@@ -24,6 +24,26 @@ class SessionState {
   /// Paths the agent has looked at or written (diff-guard scope).
   final Set<String> seenPaths = {};
 
+  /// Marks files already read or written (e.g. restored from a saved chat).
+  void markSeen(String path) => seenPaths.add(normalizePath(path));
+
+  /// Rebuilds the diff-guard scope from a saved transcript, so files the agent
+  /// read or wrote before an app restart are not reported as "never read".
+  void seedFromHistory(List<ChatMessage> history) {
+    for (final m in history) {
+      for (final c in m.toolCalls) {
+        final p = c.args['path'];
+        if (p is String) markSeen(p);
+        final files = c.args['files'];
+        if (files is List) {
+          for (final f in files) {
+            if (f is Map && f['path'] is String) markSeen(f['path'] as String);
+          }
+        }
+      }
+    }
+  }
+
   /// The leader's plan for this turn (paths it mentions are in scope).
   String plan = '';
 
@@ -34,6 +54,10 @@ class SessionState {
   /// Keys of files already read in this turn, cleared on every commit.
   final Set<String> readThisTurn = {};
 }
+
+/// Same path form the executor uses for writes (no leading slash, forward slashes).
+String normalizePath(String path) =>
+    path.trim().replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '').replaceFirst(RegExp(r'^\./'), '');
 
 abstract class NotesStore {
   Future<String> read(String repoFullName);
@@ -154,7 +178,7 @@ class ToolExecutor {
     final path = _reqStr(a, 'path');
     final start = _optInt(a, 'start_line');
     final end = _optInt(a, 'end_line');
-    state.seenPaths.add(path);
+    state.markSeen(path);
     final key = '${state.turn}|$_ref|$path|${start ?? ''}-${end ?? ''}';
     if (!state.readThisTurn.add(key)) {
       return ToolResult(
@@ -206,7 +230,7 @@ class ToolExecutor {
     }
     if (results.isNotEmpty) {
       for (final r in results) {
-        if (r['path'] != null) state.seenPaths.add(r['path']!);
+        if (r['path'] != null) state.markSeen(r['path']!);
       }
       return ToolResult(
         results
@@ -340,7 +364,9 @@ class ToolExecutor {
       );
     }
     state.readThisTurn.clear();
-    state.seenPaths.addAll(changes.map((c) => c.path));
+    for (final c in changes) {
+      state.markSeen(c.path);
+    }
     final sha = await github.commitFiles(
       repo,
       branch,
@@ -388,10 +414,11 @@ class ToolExecutor {
   }
 
   bool _inScope(String path) {
-    if (state.seenPaths.contains(path)) return true;
+    final p = normalizePath(path);
+    if (state.seenPaths.contains(p)) return true;
     final plan = state.plan;
     if (plan.isEmpty) return false;
-    return plan.contains(path) || plan.contains(path.split('/').last);
+    return plan.contains(p) || plan.contains(p.split('/').last);
   }
 
   Future<ToolResult> _checkCi(Map<String, dynamic> a) async {

@@ -85,6 +85,9 @@ class S {
     'اتفتح PR التراجع. ادمجه لإتمام التراجع.',
     'Revert PR opened. Merge it to finish the rollback.',
   );
+  String get unreadFilesHelp => _t(
+      'الموديل هيكتب الملفات دي كاملة من غير ما يقراها في المحادثة دي، فممكن يمسح كود موجود. الأسلم ترفض وتقوله يقراها الأول.',
+      'The model will overwrite these files in full without having read them in this chat, which can erase existing code. Safer: reject and ask it to read them first.');
   String get autoMerge => _t('دمج تلقائي', 'Auto-merge');
   String get autoMergeHelp => _t(
     'يدمج التطبيق الـ PR وحده بعد نجاح الـ CI وموافقة القائد (والمراجع لو مفعّل). أي فشل يوقفه ويسألك.',
