@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:repopilot/core/line_diff.dart';
+import 'package:repopilot/core/log_errors.dart';
 import 'package:repopilot/domain/entities.dart';
 import 'package:repopilot/domain/report.dart';
 import 'package:repopilot/domain/tools/edit_guards.dart';
@@ -10,7 +12,7 @@ import 'package:repopilot/domain/tools/tool_defs.dart';
 import 'package:repopilot/domain/tools/tool_executor.dart';
 
 import 'support/fakes.dart';
-import 'tool_executor_test.dart' show Scenario, call, makeExecutor, yes;
+import 'tool_executor_test.dart' show MemNotes, Scenario, call, makeExecutor, repo, yes;
 
 /// Scenario with files on the working branch and a canned code search.
 class FileScenario extends Scenario {
@@ -58,6 +60,7 @@ Future<(ToolExecutor, SessionState)> ready(FileScenario s) async {
 
 void main() {
   phase1Tests();
+  phase1bTests();
   group('applyEdits', () {
     test('applies in order and keeps the rest', () {
       final out = applyEdits('a\nb\nc', [
@@ -448,6 +451,125 @@ void phase1Tests() {
       expect(text, contains('NOT verified'));
       expect(text, contains('b.kt'));
       expect(text, contains('already fails CI'));
+    });
+  });
+}
+
+void phase1bTests() {
+  group('ci errors and dependency guards', () {
+    test('extractFirstErrors finds the real compile error', () {
+      const log = '''
+2026-12-13T10:00:00.0000000Z > Task :app:compileDebugKotlin FAILED
+2026-12-13T10:00:01.0000000Z e: file:///a/Screen.kt:12:5 Unresolved reference 'mushafFontSize'
+2026-12-13T10:00:01.0000000Z e: file:///a/Screen.kt:12:5 Unresolved reference 'mushafFontSize'
+2026-12-13T10:00:02.0000000Z * What went wrong:
+2026-12-13T10:00:02.0000000Z Execution failed for task ':app:compileDebugKotlin'.
+2026-12-13T10:00:03.0000000Z ##[error]Process completed with exit code 1.
+''';
+      final e = extractFirstErrors(log);
+      expect(e.first, contains('Unresolved reference'));
+      expect(e.length, lessThanOrEqualTo(3));
+      expect(e.any((x) => x.contains('exit code')), isFalse);
+    });
+
+    test('buildStage orders setup before compile', () {
+      expect(buildStage(["Plugin [id: 'x'] was not found"]), 1);
+      expect(buildStage(["e: Unresolved reference 'a'"]), 2);
+      expect(buildStage(['Test failed']), 3);
+    });
+
+    test('extractDeps reads maven, plugin and pub versions', () {
+      final d = extractDeps(
+        'app/build.gradle.kts',
+        'implementation("com.x:lib:1.2.3")\nid("com.google.devtools.ksp") version "2.2.10-1.0.31"',
+      );
+      expect(d.map((e) => e.toString()), contains('com.x:lib:1.2.3'));
+      expect(d.map((e) => e.toString()), contains('com.google.devtools.ksp:2.2.10-1.0.31'));
+      expect(
+        extractDeps('pubspec.yaml', '  dio: ^5.4.0\n').single.toString(),
+        'dio:5.4.0',
+      );
+    });
+
+    test('unjustified version change is rejected, justified one is not', () {
+      final diff = lineDiff(
+        'plugins {\n    id("com.google.devtools.ksp") version "2.2.10-1.0.18"\n}\n',
+        'plugins {\n    id("com.google.devtools.ksp") version "2.2.10-1.0.31"\n}\n',
+      );
+      expect(
+        dependencyChangeProblem(
+          path: 'settings.gradle.kts',
+          diff: diff,
+          ciErrors: "Unresolved reference 'mushafFontSize'",
+          plan: '',
+          userAsked: false,
+        ),
+        isNotNull,
+      );
+      expect(
+        dependencyChangeProblem(
+          path: 'settings.gradle.kts',
+          diff: diff,
+          ciErrors: 'Plugin com.google.devtools.ksp failed',
+          plan: '',
+          userAsked: false,
+        ),
+        isNull,
+      );
+      expect(
+        dependencyChangeProblem(
+          path: 'lib/a.kt',
+          diff: diff,
+          ciErrors: '',
+          plan: '',
+          userAsked: false,
+        ),
+        isNull,
+      );
+    });
+
+    test('edit with a version that does not exist is blocked', () async {
+      final s = FileScenario({
+        'settings.gradle.kts': 'plugins {\n    id("com.google.devtools.ksp") version "2.2.10-1.0.18"\n}\n',
+      });
+      final st = SessionState()
+        ..workingBranch = 'ai/task'
+        ..allowDependencyChange = true;
+      final ex = ToolExecutor(
+        github: makeExecutor(s, st).github,
+        repo: repo,
+        state: st,
+        notes: MemNotes(),
+        pollInterval: Duration.zero,
+        versionExists: (d) async => false,
+      );
+      final r = await ex.execute(
+        call(ToolNames.editFile, {
+          'path': 'settings.gradle.kts',
+          'edits': [
+            {'old_text': '1.0.18', 'new_text': '1.0.31'},
+          ],
+          'commit_message': 'm',
+        }),
+        yes,
+      );
+      expect(r.isError, isTrue);
+      expect(r.content, contains('does not exist'));
+    });
+
+    test('report lists edits that ended up undone', () {
+      final text = TurnReport.build(
+        arabic: false,
+        prNumber: 1,
+        diffText: 'FILE: a.kt (modified +1 -1)\n',
+        verification: 'ok',
+        failedEdits: const {},
+        leaderApproved: true,
+        debugApproved: null,
+        committedPaths: {'a.kt', 'settings.gradle.kts'},
+      );
+      expect(text, contains('settings.gradle.kts'));
+      expect(text, contains('undone'));
     });
   });
 }

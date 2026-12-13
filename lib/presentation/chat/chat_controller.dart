@@ -24,6 +24,7 @@ import '../../domain/repomap/repo_map.dart';
 import '../../domain/supervisor/supervisor.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
+import '../../data/version_checker.dart';
 import '../../domain/report.dart';
 import '../../domain/status_question.dart';
 import '../../domain/tools/edit_guards.dart';
@@ -399,6 +400,7 @@ class ChatController extends Notifier<ChatState> {
         state: _session,
         notes: ref.read(notesStoreProvider),
         maxFileChars: small ? 6000 : 15000,
+        versionExists: VersionChecker().exists,
       );
       final langName = settings.languageCode == 'ar'
           ? 'Arabic (Egyptian dialect is fine)'
@@ -442,6 +444,9 @@ class ChatController extends Notifier<ChatState> {
         history: _history,
         systemPrompt: (plan) {
           _session.plan = plan;
+          _session.allowDependencyChange = intentAllowsDependencyChange(
+            lastUser.text,
+          );
           _session.allowLargeChange =
               intentAllowsLargeChange(lastUser.text) ||
               RegExp(r'SIZE:\s*big', caseSensitive: false).hasMatch(plan);
@@ -722,6 +727,7 @@ class ChatController extends Notifier<ChatState> {
           leaderApproved: outcome.leaderApproved,
           debugApproved: outcome.debugApproved,
           baselineBroken: _session.baselineBroken,
+          committedPaths: Set.of(_session.committedPaths),
         ),
       );
     } catch (_) {}
