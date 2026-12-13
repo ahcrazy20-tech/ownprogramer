@@ -26,12 +26,12 @@
 من https://aistudio.google.com/apikey اعمل API key وحطه في التطبيق. مفاتيح Grok و OpenRouter اختيارية.
 
 ## الـ Secrets في الريبو
-**Secretين اختياريين بس للتوقيع (شوف تحت).** مفاتيح الـ AI والـ GitHub بتتحط جوه التطبيق مش في GitHub. الـ Secret الوحيد المستقبلي هو `CLAUDE_CODE_OAUTH_TOKEN` وده لما نفعّل Claude كمراجع (متأجل).
+**مفيش Secrets مطلوبة.** مفاتيح الـ AI والـ GitHub بتتحط جوه التطبيق مش في GitHub. الـ Secret الوحيد المستقبلي هو `CLAUDE_CODE_OAUTH_TOKEN` وده لما نفعّل Claude كمراجع (متأجل).
 
 ## التحديث التلقائي
 كل push على `main` بيعمل Release جديد (`v1.0.<رقم>`). التطبيق بيتشيّك على آخر Release كل ما تفتحه، ولو في نسخة أحدث بيعرض لك تحديث وتنزّله وتثبّته من جوه التطبيق. (الإعدادات ← دوّر على تحديث للفحص اليدوي.)
 
-> **التوقيع:** عشان التحديث من جوه التطبيق يشتغل لازم كل النسخ تتوقّع بنفس المفتاح. ضيف Secretين في الريبو (Settings ← Secrets and variables ← Actions): `REPOPILOT_KEYSTORE_BASE64` و `REPOPILOT_KEYSTORE_PASSWORD`. من غيرهم التطبيق بيتبني عادي بتوقيع debug لكن التحديث التلقائي مش هيركّب فوق القديم.
+> **التوقيع:** مفيش حاجة تعملها. الـ CI بيولّد مفتاح توقيع مرة واحدة ويحفظه في cache الخاص بـ GitHub Actions، فالتحديث من جوه التطبيق بيركّب فوق القديم. لو الـ cache اتمسح (بعد فترة طويلة من غير أي build) المفتاح بيتغير وتحتاج تمسح التطبيق وتثبّته تاني مرة واحدة. اختياري: لو عايز مفتاح ثابت للأبد حط Secretين `REPOPILOT_KEYSTORE_BASE64` و `REPOPILOT_KEYSTORE_PASSWORD`.
 
 ## المميزات
 - شات مع Streaming، كروت أدوات قابلة للطي، و diff ملوّن مع syntax highlighting، و **Approve & commit** قبل أي كتابة.

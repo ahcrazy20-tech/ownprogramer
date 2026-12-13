@@ -40,8 +40,17 @@ jobs:
       - name: Test
         run: flutter test
 
-      # Optional stable signing key (repo secrets). Without it the APK is signed
-      # with a throw-away debug key and in-app updates cannot install over it.
+      # Signing key: repo secrets if present, otherwise a key generated once and
+      # kept in the Actions cache (so in-app updates keep installing over old
+      # builds without any setup). If the cache is ever evicted, a new key is
+      # generated and the app must be reinstalled once.
+      - name: Restore generated signing key
+        id: kscache
+        uses: actions/cache@v4
+        with:
+          path: .signing
+          key: repopilot-signing-key-v1
+
       - name: Prepare signing key
         env:
           KS_B64: ${{ secrets.REPOPILOT_KEYSTORE_BASE64 }}
@@ -54,7 +63,18 @@ jobs:
             echo "REPOPILOT_KEY_PASSWORD=$KS_PW" >> "$GITHUB_ENV"
             echo "Using release keystore from secrets."
           else
-            echo "::warning::No signing secrets set; using debug signing."
+            if [ ! -f .signing/release.jks ]; then
+              mkdir -p .signing
+              openssl rand -hex 16 > .signing/pw
+              keytool -genkeypair -keystore .signing/release.jks -alias repopilot \
+                -keyalg RSA -keysize 2048 -validity 36500 \
+                -storepass "$(cat .signing/pw)" -keypass "$(cat .signing/pw)" \
+                -dname "CN=RepoPilot, O=Personal" > /dev/null 2>&1
+              echo "Generated a new signing key."
+            fi
+            echo "REPOPILOT_KEYSTORE_PATH=$GITHUB_WORKSPACE/.signing/release.jks" >> "$GITHUB_ENV"
+            echo "REPOPILOT_KEYSTORE_PASSWORD=$(cat .signing/pw)" >> "$GITHUB_ENV"
+            echo "REPOPILOT_KEY_PASSWORD=$(cat .signing/pw)" >> "$GITHUB_ENV"
           fi
 
       # The run number doubles as the build number: the in-app updater compares
