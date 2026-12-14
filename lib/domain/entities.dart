@@ -148,9 +148,13 @@ class WorkflowRunInfo {
     required this.url,
     required this.createdAt,
     this.runNumber,
+    this.path = '',
+    this.headSha = '',
   });
   final int id;
   final String name;
+  final String headSha;
+  final String path; // .github/workflows/<file>.yml
   final String status; // queued | in_progress | completed
   final String? conclusion; // success | failure | cancelled | ...
   final String branch;
@@ -173,6 +177,8 @@ class WorkflowRunInfo {
     url: (j['html_url'] as String?) ?? '',
     createdAt: DateTime.tryParse((j['created_at'] as String?) ?? ''),
     runNumber: j['run_number'] as int?,
+    path: (j['path'] as String?) ?? '',
+    headSha: (j['head_sha'] as String?) ?? '',
   );
 }
 

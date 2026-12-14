@@ -35,6 +35,11 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - Fewer requests per task: after the leader's plan the app pre-reads the files the plan names (`planFiles`, orchestrator `preload`) and gives them to the worker; `edit_file` takes a `files` list (all-or-nothing, one commit); the report shows the number of model requests and the app warns before a task when the worker's daily quota is nearly spent.
 - The app report starts with a risk badge (🟢/🟡/🔴) computed only from facts (build result, failed edits, review verdicts, guard facts, undone edits).
 
+## Platform scope (`lib/domain/platform_scope.dart`)
+- A user limit such as "Android only" is detected (`detectPlatformScope`, Arabic/English, negations like "no ios" ignored) and kept in `SessionState.platformScope` for the whole chat.
+- With a scope, the build gate, `check_branch_ci`, the failure/baseline comparison, the start-of-chat baseline warning and the merge CI check only count workflows of that platform (and platform-neutral ones, via `classifyWorkflow`); other platforms' CI is ignored and never reported as a problem.
+- No CI for the scoped platform = the PR is refused (up to 4 times) and the worker gets `androidWorkflowTemplate` to add `.github/workflows/build-android.yml`; only after that does it fall back to a PR marked NOT verified.
+
 ## Cloud agent (`lib/domain/cloud`, `lib/data/github/cloud_agent_service.dart`)
 - Menu "Run in the cloud": installs `.github/workflows/repopilot-agent.yml` + `.github/repopilot/agent.py` in the target repo through a PR, uploads the model key as the encrypted Actions secret `REPOPILOT_LLM_KEY` (sealed box via pinenacl; never committed or logged), dispatches the workflow and opens a PR for the pushed `ai/cloud-*` branch with the real build result.
 - The agent script is stdlib-only Python; its source is `tool/cloud_agent/agent.py` and `agent_script.dart` must stay identical (a test checks it). The script cannot touch `.github/` or `.git`, strips secrets from command env, and never claims a build result it did not run.
