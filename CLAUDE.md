@@ -38,6 +38,9 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 ## Platform scope (`lib/domain/platform_scope.dart`)
 - A user limit such as "Android only" is detected (`detectPlatformScope`, Arabic/English, negations like "no ios" ignored) and kept in `SessionState.platformScope` for the whole chat.
 - With a scope, the build gate, `check_branch_ci`, the failure/baseline comparison, the start-of-chat baseline warning and the merge CI check only count workflows of that platform (and platform-neutral ones, via `classifyWorkflow`); other platforms' CI is ignored and never reported as a problem.
+- The scope is persisted per repo in the repo notes (`Platform scope: android only`, `scopeFromNotes`) and loaded at the start of every chat, so a short "continue" keeps it.
+- Workflow files outside `.github/workflows/` (e.g. `workflows/build-apk.yml`, `findMisplacedWorkflows`) are never run by GitHub: the app tells the worker (system prompt FACTS + build gate message) to move them instead of writing new ones.
+- `open_pull_request` refuses once when the title/description names files that are not in the PR's committed paths (`filesClaimedButNotChanged`); the PR body always lists the real "Files changed".
 - No CI for the scoped platform = the PR is refused (up to 4 times) and the worker gets `androidWorkflowTemplate` to add `.github/workflows/build-android.yml`; only after that does it fall back to a PR marked NOT verified.
 
 ## Cloud agent (`lib/domain/cloud`, `lib/data/github/cloud_agent_service.dart`)

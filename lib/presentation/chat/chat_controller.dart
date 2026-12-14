@@ -429,12 +429,23 @@ class ChatController extends Notifier<ChatState> {
       _tree ??= await _loadTree(gh);
       _repoMap ??= await _loadRepoMap(gh);
       _session.testFirst = settings.testFirst;
+      final notesStore = ref.read(notesStoreProvider);
+      if (!_scopeLoaded) {
+        _scopeLoaded = true;
+        try {
+          final saved = scopeFromNotes(await notesStore.read(repo.fullName));
+          if (saved != PlatformScope.any) _session.platformScope = saved;
+        } catch (_) {}
+      }
       final detected = detectPlatformScope(lastUser.text);
       if (detected != PlatformScope.any && detected != _session.platformScope) {
         _session.platformScope = detected;
         _baselineChecked = false; // other platform's CI no longer counts
         _session.baselineBroken = null;
         _session.log('platform scope: ${platformLabel(detected)} only');
+        try {
+          await notesStore.append(repo.fullName, scopeNoteLine(detected));
+        } catch (_) {}
       }
       await _checkBaseline(gh);
       if (tier != TaskTier.light && workers.isNotEmpty) {
@@ -526,6 +537,12 @@ class ChatController extends Notifier<ChatState> {
             repoMap: small ? '' : (_repoMap ?? ''),
             testFirst: settings.testFirst,
             platformScope: _session.platformScope,
+            facts: [
+              if (_session.misplacedWorkflows.isNotEmpty)
+                'Workflow file(s) outside .github/workflows/ (GitHub never runs them): ${_session.misplacedWorkflows.join(', ')}',
+              if (_session.baselineBroken != null)
+                '${repo.defaultBranch} CI is already failing: ${_session.baselineBroken}',
+            ],
           );
         },
         approve: _requestApproval,
@@ -947,6 +964,7 @@ class ChatController extends Notifier<ChatState> {
   }
 
   bool _baselineChecked = false;
+  bool _scopeLoaded = false;
 
   /// Once per chat: does the default branch already fail CI? Then a failing
   /// branch is not the worker's fault and the user should fix CI first.
@@ -1142,8 +1160,11 @@ class ChatController extends Notifier<ChatState> {
 
   Future<String> _loadTree(dynamic gh) async {
     try {
-      final entries = await gh.getTree(repo);
-      return ContextBuilder.renderTree(entries as List<TreeEntry>);
+      final entries = (await gh.getTree(repo)) as List<TreeEntry>;
+      _session.misplacedWorkflows = findMisplacedWorkflows(
+        entries.where((e) => !e.isDir).map((e) => e.path),
+      );
+      return ContextBuilder.renderTree(entries);
     } on GitHubException {
       return '(file tree unavailable; use list_files)';
     }
