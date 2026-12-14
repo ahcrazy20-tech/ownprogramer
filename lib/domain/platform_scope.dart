@@ -23,7 +23,7 @@ bool _positiveMention(String t, String pattern) {
   const neg =
       r'(?:\bnot\b|\bno\b|\bwithout\b|\bexcept\b|\bignore\b|\bskip\b|\bdon.?t\b|(?:^|\s)(?:مش|بدون|ماعدا|متلمسش|مفيش|ولا)(?:\s|$)|من غير)';
   for (final m in RegExp(pattern).allMatches(t)) {
-    final from = m.start - 30 < 0 ? 0 : m.start - 30;
+    final from = m.start - 20 < 0 ? 0 : m.start - 20;
     final before = t.substring(from, m.start);
     if (!RegExp(neg).hasMatch(before)) return true;
   }
