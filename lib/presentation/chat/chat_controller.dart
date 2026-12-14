@@ -282,7 +282,52 @@ class ChatController extends Notifier<ChatState> {
     ].join('\n');
   }
 
+  /// "ادمج" / "merge": merge the open PR through the same guarded path as
+  /// the merge button, or say exactly why it cannot be done.
+  Future<void> _handleMergeRequest(String t) async {
+    _history.add(ChatMessage.user(t));
+    state = state.copyWith(messages: List.of(_history), running: true);
+    final s = S(ref.read(settingsProvider).languageCode);
+    try {
+      final gh = requireGitHub(ref);
+      var n = _session.openPrNumber ?? state.prNumber;
+      final branch = _session.workingBranch;
+      if (n == null && branch != null) {
+        final open = await gh.listPullRequests(repo, state: 'open');
+        for (final p in open) {
+          if (p.headRef == branch) n = p.number;
+        }
+      }
+      if (n == null) {
+        _note(s.mergeNoPr(branch));
+        return;
+      }
+      final pr = await gh.getPullRequest(repo, n);
+      if (pr.merged) {
+        _note(s.mergeAlready(n));
+        return;
+      }
+      final ci = await gh.ciState(repo, pr.headSha);
+      if (ci == CiState.pending) {
+        _note(s.mergeCiPending(n));
+        return;
+      }
+      _session.openPrNumber = n;
+      state = state.copyWith(prNumber: n);
+      await mergeOpenPr();
+      _note(s.mergeDone(n));
+    } on AppException catch (e) {
+      _note(s.mergeRefused(e.message));
+    } finally {
+      state = state.copyWith(running: false);
+    }
+  }
+
   Future<void> _startTask(String t, List<String> images) async {
+    if (images.isEmpty && isMergeRequest(t)) {
+      await _handleMergeRequest(t);
+      return;
+    }
     if (images.isEmpty && isStatusQuestion(t)) {
       _history.add(ChatMessage.user(t));
       _history.add(ChatMessage.note(statusText()));

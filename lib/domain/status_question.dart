@@ -15,3 +15,15 @@ bool isStatusQuestion(String text) {
   ];
   return patterns.any((p) => RegExp(p).hasMatch(t));
 }
+
+/// A short "merge it" command ("ادمج", "merge") typed in the chat. The app
+/// handles it itself (the worker has no merge tool and must not guess).
+bool isMergeRequest(String text) {
+  final t = text.trim().toLowerCase();
+  if (t.isEmpty || t.length > 40 || t.contains('?') || t.contains('؟')) {
+    return false;
+  }
+  return RegExp(
+    r'(^|\s)(ادمج|ادمجه|ادمجها|دمجه|دمجها|يلا ادمج|merge|merge it|merge the pr)(\s|$|[!.])',
+  ).hasMatch(t);
+}

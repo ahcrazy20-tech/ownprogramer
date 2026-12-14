@@ -38,6 +38,7 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 ## Cloud agent (`lib/domain/cloud`, `lib/data/github/cloud_agent_service.dart`)
 - Menu "Run in the cloud": installs `.github/workflows/repopilot-agent.yml` + `.github/repopilot/agent.py` in the target repo through a PR, uploads the model key as the encrypted Actions secret `REPOPILOT_LLM_KEY` (sealed box via pinenacl; never committed or logged), dispatches the workflow and opens a PR for the pushed `ai/cloud-*` branch with the real build result.
 - The agent script is stdlib-only Python; its source is `tool/cloud_agent/agent.py` and `agent_script.dart` must stay identical (a test checks it). The script cannot touch `.github/` or `.git`, strips secrets from command env, and never claims a build result it did not run.
+- A short "merge" / "ادمج" message in the chat is handled by the app (`isMergeRequest`, `_handleMergeRequest`): finds the open PR, refuses while CI is pending or the guards block, else merges and says so. The worker has no merge tool.
 
 ## Quality gates
 - `flutter analyze` must be clean and `flutter test` green before merging.

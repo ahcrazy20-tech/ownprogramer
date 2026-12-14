@@ -393,6 +393,17 @@ class S {
     '✅ Opened PR #$pr from the cloud agent. Build: ${built == true ? 'passed' : built == false ? 'FAILED' : 'not verified'}. Run: $url',
   );
   String cloudError(String m) => _t('❌ خطأ في الوكيل السحابي: $m', '❌ Cloud agent error: $m');
+  String mergeNoPr(String? branch) => _t(
+    'مفيش PR مفتوح${branch == null ? '' : ' للفرع $branch'} أدمجه. قولي "افتح PR" الأول وبعدها قول ادمج.',
+    'There is no open PR${branch == null ? '' : ' for branch $branch'} to merge. Ask me to open the PR first, then say merge.',
+  );
+  String mergeAlready(int n) => _t('PR #$n اندمج قبل كده.', 'PR #$n is already merged.');
+  String mergeCiPending(int n) => _t(
+    'PR #$n لسه الـ CI شغال عليه. استنى لحد ما يخلص وقول ادمج تاني.',
+    'CI is still running on PR #$n. Wait for it to finish, then say merge again.',
+  );
+  String mergeDone(int n) => _t('✅ دمجت PR #$n.', '✅ Merged PR #$n.');
+  String mergeRefused(String why) => _t('⛔ ما دمجتش: $why', '⛔ Not merged: $why');
   String get leaderBadge => _t('قائد+عامل', 'leader+worker');
   String get routing => _t('القائد والراوتر', 'Leader & router');
   String get smartRouting => _t('الراوتر الذكي', 'Smart router');
