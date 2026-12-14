@@ -15,6 +15,7 @@ import '../../domain/agent/leader.dart';
 import '../../domain/agent/orchestrator.dart';
 import '../../domain/llm/llm_provider.dart';
 import '../../domain/model_config.dart';
+import '../../domain/platform_scope.dart';
 import '../../domain/routing/router.dart';
 import '../../domain/agent/approval.dart';
 import '../../domain/agent/auto_merge.dart';
@@ -307,7 +308,7 @@ class ChatController extends Notifier<ChatState> {
         _note(s.mergeAlready(n));
         return;
       }
-      final ci = await gh.ciState(repo, pr.headSha);
+      final ci = await gh.ciStateScoped(repo, pr.headSha, _session.platformScope);
       if (ci == CiState.pending) {
         _note(s.mergeCiPending(n));
         return;
@@ -428,6 +429,13 @@ class ChatController extends Notifier<ChatState> {
       _tree ??= await _loadTree(gh);
       _repoMap ??= await _loadRepoMap(gh);
       _session.testFirst = settings.testFirst;
+      final detected = detectPlatformScope(lastUser.text);
+      if (detected != PlatformScope.any && detected != _session.platformScope) {
+        _session.platformScope = detected;
+        _baselineChecked = false; // other platform's CI no longer counts
+        _session.baselineBroken = null;
+        _session.log('platform scope: ${platformLabel(detected)} only');
+      }
       await _checkBaseline(gh);
       if (tier != TaskTier.light && workers.isNotEmpty) {
         _warnBudget(router, settings, workers.first.id);
@@ -488,6 +496,8 @@ class ChatController extends Notifier<ChatState> {
         ciFacts: () async => [
           if (_session.verification.isNotEmpty) 'Build: ${_session.verification}'
           else 'Build: no CI result is available for this branch (NOT verified).',
+          if (_session.platformScope != PlatformScope.any)
+            'Task scope: ${platformLabel(_session.platformScope)} only. CI and files of other platforms are out of scope and must not be touched or judged.',
           if (_session.baselineBroken != null)
             '${repo.defaultBranch} CI was already failing: ${_session.baselineBroken}',
           if (_session.failedEdits.isNotEmpty)
@@ -515,6 +525,7 @@ class ChatController extends Notifier<ChatState> {
             leaderPlan: small && plan.length > 1200 ? plan.substring(0, 1200) : plan,
             repoMap: small ? '' : (_repoMap ?? ''),
             testFirst: settings.testFirst,
+            platformScope: _session.platformScope,
           );
         },
         approve: _requestApproval,
@@ -943,8 +954,15 @@ class ChatController extends Notifier<ChatState> {
     if (_baselineChecked) return;
     _baselineChecked = true;
     try {
-      final runs = (await gh.listRuns(repo, branch: repo.defaultBranch, perPage: 5))
-          .where((r) => r.isCompleted)
+      final runs = (await gh.listRuns(repo, branch: repo.defaultBranch, perPage: 10))
+          .where(
+            (r) =>
+                r.isCompleted &&
+                workflowMatchesScope(
+                  _session.platformScope,
+                  classifyWorkflow(r.name, r.path),
+                ),
+          )
           .toList();
       if (runs.isEmpty || !runs.first.isFailure) return;
       final jobs = await gh.listJobs(repo, runs.first.id);
@@ -1010,7 +1028,7 @@ class ChatController extends Notifier<ChatState> {
         fetch: () async {
           final pr = await gh.getPullRequest(repo, n);
           if (pr.merged) return (true, CiState.none);
-          return (false, await gh.ciState(repo, pr.headSha));
+          return (false, await gh.ciStateScoped(repo, pr.headSha, _session.platformScope));
         },
         merge: mergeOpenPr,
         delay: () => Future<void>.delayed(const Duration(seconds: 20)),

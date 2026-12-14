@@ -7,6 +7,7 @@ import '../../data/github/github_service.dart';
 import '../agent/approval.dart';
 import '../chat.dart';
 import '../entities.dart';
+import '../platform_scope.dart';
 import '../supervisor/supervisor.dart';
 import 'edit_guards.dart';
 import 'tool_defs.dart';
@@ -68,6 +69,13 @@ class SessionState {
   /// The task is a new app, a big feature or an explicit rewrite: large
   /// changes to existing files are expected (new files are never limited).
   bool allowLargeChange = false;
+
+  /// Platform the user limited the task to ("Android only"). CI of other
+  /// platforms is ignored by the build gate, the checks and the reports.
+  PlatformScope platformScope = PlatformScope.any;
+
+  /// Times the gate refused a PR because no CI exists for [platformScope].
+  int scopeGateRefusals = 0;
 
   /// edit_file calls that failed (old_text not found / ambiguous), by path.
   /// Cleared when a later edit of the same file succeeds.
@@ -781,10 +789,10 @@ class ToolExecutor {
     final branch = _checkedBranch();
     final wait = ((a['wait_seconds'] as num?)?.toInt() ?? 0).clamp(0, 60);
     final deadline = DateTime.now().add(Duration(seconds: wait));
-    var ci = await github.ciState(repo, await github.branchSha(repo, branch));
+    var ci = await _branchCi(branch);
     while (ci == CiState.pending && DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(pollInterval);
-      ci = await github.ciState(repo, await github.branchSha(repo, branch));
+      ci = await _branchCi(branch);
     }
     return ToolResult(switch (ci) {
       CiState.success => 'CI passed on $branch.',
@@ -792,10 +800,42 @@ class ToolExecutor {
         'CI FAILED on $branch. Use list_workflows/get_run_status/get_run_logs to find the failing step, fix it, then check again.',
       CiState.pending =>
         'CI is still running on $branch. Call check_branch_ci again with wait_seconds.',
-      CiState.none =>
-        'No CI checks exist for $branch yet (the workflows may only run on pull requests).',
+      CiState.none => state.platformScope == PlatformScope.any
+          ? 'No CI checks exist for $branch yet (the workflows may only run on pull requests).'
+          : 'No ${platformLabel(state.platformScope)} CI ran for $branch (workflows of other platforms are ignored for this task). '
+              'Add ${_scopeWorkflowHint()} or run an existing one with run_workflow.',
     });
   }
+
+  /// Does a workflow run count as evidence for the task's platform?
+  bool _runInScope(WorkflowRunInfo r) => workflowMatchesScope(
+    state.platformScope,
+    classifyWorkflow(r.name, r.path),
+  );
+
+  /// CI state of [branch]. With a platform scope only that platform's (and
+  /// platform-neutral) workflow runs count; other platforms' CI is ignored.
+  Future<CiState> _branchCi(String branch) async {
+    if (state.platformScope == PlatformScope.any) {
+      return github.ciState(repo, await github.branchSha(repo, branch));
+    }
+    final runs = await github.listRuns(repo, branch: branch, perPage: 30);
+    final latest = <String, WorkflowRunInfo>{};
+    for (final r in runs.where(_runInScope)) {
+      latest.putIfAbsent(r.name, () => r); // newest first
+    }
+    if (latest.isEmpty) return CiState.none;
+    if (latest.values.any((r) => r.isFailure || r.conclusion == 'cancelled')) {
+      return CiState.failure;
+    }
+    if (latest.values.any((r) => !r.isCompleted)) return CiState.pending;
+    return CiState.success;
+  }
+
+  String _scopeWorkflowHint() => state.platformScope == PlatformScope.android
+      ? 'a workflow $androidWorkflowPath (triggers: push on ai/** and workflow_dispatch) '
+          'that runs `gradle assembleDebug` and `assembleRelease`. Template:\n$androidWorkflowTemplate'
+      : 'a CI workflow for ${platformLabel(state.platformScope)} with push and workflow_dispatch triggers';
 
   Future<ToolResult> _openPr(Map<String, dynamic> a) async {
     final branch = _checkedBranch();
@@ -842,12 +882,11 @@ class ToolExecutor {
   Future<ToolResult?> _buildGate(String branch) async {
     CiState ci;
     try {
-      final sha = await github.branchSha(repo, branch);
-      ci = await github.ciState(repo, sha);
+      ci = await _branchCi(branch);
       final deadline = DateTime.now().add(const Duration(seconds: 55));
       while (ci == CiState.pending && DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(pollInterval);
-        ci = await github.ciState(repo, sha);
+        ci = await _branchCi(branch);
       }
     } on GitHubException {
       state.verification = 'Not verified: CI status could not be read.';
@@ -855,7 +894,10 @@ class ToolExecutor {
     }
     switch (ci) {
       case CiState.success:
-        state.verification = '✅ CI built and tested this branch and passed.';
+        state.verification = state.platformScope == PlatformScope.any
+            ? '✅ CI built and tested this branch and passed.'
+            : '✅ ${platformLabel(state.platformScope)} CI built and tested this branch and passed '
+                '(other platforms are out of scope for this task).';
         return null;
       case CiState.pending:
         return const ToolResult(
@@ -901,6 +943,24 @@ class ToolExecutor {
           isError: true,
         );
       case CiState.none:
+        if (state.platformScope != PlatformScope.any) {
+          state.scopeGateRefusals++;
+          if (state.scopeGateRefusals <= 4) {
+            return ToolResult(
+              'Build gate: no ${platformLabel(state.platformScope)} CI ran for this branch, '
+              'and this task is limited to ${platformLabel(state.platformScope)} (CI of other '
+              'platforms is ignored, do NOT touch it). Do not open a PR without a build: '
+              'if a ${platformLabel(state.platformScope)} workflow exists, run it with run_workflow '
+              'on this branch; otherwise add ${_scopeWorkflowHint()}'
+              'Commit it to this branch, then call check_branch_ci with wait_seconds and fix the '
+              'FIRST error before opening the PR.',
+              isError: true,
+            );
+          }
+          state.verification =
+              '⚠️ No ${platformLabel(state.platformScope)} CI could be run on this branch: the change is NOT verified by a build.';
+          return null;
+        }
         if (!state.ciHintGiven) {
           state.ciHintGiven = true;
           return const ToolResult(
@@ -924,8 +984,8 @@ class ToolExecutor {
   _failureContext(String branch) async {
     List<String> mineErrors = const [];
     try {
-      final mine = (await github.listRuns(repo, branch: branch, perPage: 5))
-          .where((r) => r.isCompleted)
+      final mine = (await github.listRuns(repo, branch: branch, perPage: 10))
+          .where((r) => r.isCompleted && _runInScope(r))
           .toList();
       if (mine.isEmpty || !mine.first.isFailure) {
         return (errors: mineErrors, baseline: null, regression: null);
@@ -934,8 +994,8 @@ class ToolExecutor {
       final main = (await github.listRuns(
         repo,
         branch: repo.defaultBranch,
-        perPage: 5,
-      )).where((r) => r.isCompleted).toList();
+        perPage: 10,
+      )).where((r) => r.isCompleted && _runInScope(r)).toList();
       if (main.isEmpty || !main.first.isFailure || main.first.name != mine.first.name) {
         return (errors: mineErrors, baseline: null, regression: null);
       }

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import '../../core/errors.dart';
 import '../../core/log_errors.dart';
 import '../../domain/entities.dart';
+import '../../domain/platform_scope.dart';
 
 /// Pending change for [GitHubService.commitFiles]. `content == null` deletes.
 class FileWrite {
@@ -705,6 +706,35 @@ class GitHubService {
           (e) => WorkflowRunInfo.fromJson(Map<String, dynamic>.from(e as Map)),
         )
         .toList();
+  }
+
+  /// CI state of [sha] counting only workflows of [scope] (and neutral ones),
+  /// so an iOS-only failure cannot block an Android-only task. Falls back to
+  /// [ciState] when there is no scope or no workflow run for the commit.
+  Future<CiState> ciStateScoped(
+    RepoRef repo,
+    String sha,
+    PlatformScope scope,
+  ) async {
+    if (scope == PlatformScope.any) return ciState(repo, sha);
+    final runs = (await listRuns(repo, perPage: 50))
+        .where((r) => r.headSha == sha)
+        .where(
+          (r) => workflowMatchesScope(
+            scope,
+            classifyWorkflow(r.name, r.path),
+          ),
+        );
+    final latest = <String, WorkflowRunInfo>{};
+    for (final r in runs) {
+      latest.putIfAbsent(r.name, () => r);
+    }
+    if (latest.isEmpty) return CiState.none;
+    if (latest.values.any((r) => r.isFailure || r.conclusion == 'cancelled')) {
+      return CiState.failure;
+    }
+    if (latest.values.any((r) => !r.isCompleted)) return CiState.pending;
+    return CiState.success;
   }
 
   Future<WorkflowRunInfo> getRun(RepoRef repo, int runId) async {

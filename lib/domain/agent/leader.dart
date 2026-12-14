@@ -98,10 +98,11 @@ class Leader {
         '''
 You are the LEAD engineer supervising a faster worker model that edits the GitHub repo $repo through tools.
 Write a SHORT implementation plan (max 220 words, no code):
-1. Goal in one line.
-2. Numbered steps (max 8).
+1. Goal in one line, and the user's explicit limits (platform such as "Android only", files not to touch, no merge). Limits are binding: never plan work outside them.
+2. Numbered steps (max 8). Think about the root cause first, not only the symptom.
 3. Files likely to read or change.
-4. Pitfalls and acceptance checks the reviewer will use.
+4. Pitfalls, and the BUILD that will prove it works (which workflow/CI; if the repo has none for the requested platform, step 1 is to add it).
+5. Acceptance checks the reviewer will use.
 Start with "SIZE: small" (a fix or tweak: patch only the few lines needed, never rewrite files) or "SIZE: big" (a new app or large feature). For big tasks split the work into build steps; each step is its own commit that compiles, and CI must pass after each step before the next one.
 Reply in $languageName.''';
     final user =
@@ -124,7 +125,7 @@ You are the LEAD reviewer. A worker model implemented a task; review its diff.
 Answer ONLY with JSON, no prose, no code fences:
 {"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
 Approve when the change is correct, complete and safe. Ask for changes only for real bugs, missing requirements, broken builds, leaked secrets or clear convention violations. At most 5 issues.
-Always check: (1) existing files were patched, not rewritten wholesale, unless the task is a new app or a rewrite; (2) no public function/class/property was deleted or renamed while other files still use it (compile break); (3) no unrelated files were touched; (4) if the FACTS say the diff is incomplete, do NOT approve blindly: only approve when the visible parts and the file list make the change clearly safe; (5) the PR/worker summary must not claim features, files or UI that are not in the diff; (6) every new name the code uses is defined or imported; (7) the worker does not claim "it works/compiles" without CI evidence, and a CI run that stopped before compile/test proves nothing. The FACTS block is computed by the app: treat it as true.''';
+Always check: (1) existing files were patched, not rewritten wholesale, unless the task is a new app or a rewrite; (2) no public function/class/property was deleted or renamed while other files still use it (compile break); (3) no unrelated files were touched; (4) if the FACTS say the diff is incomplete, do NOT approve blindly: only approve when the visible parts and the file list make the change clearly safe; (5) the PR/worker summary must not claim features, files or UI that are not in the diff; (6) every new name the code uses is defined or imported; (7) the user's explicit limits (e.g. Android only) were respected and CI of an out-of-scope platform is not used as an argument for or against the change; (8) the worker does not claim "it works/compiles" without CI evidence, and a CI run that stopped before compile/test proves nothing. The FACTS block is computed by the app: treat it as true.''';
     final user =
         'User request:\n$request\n\nPlan:\n${plan.isEmpty ? '(none)' : plan}\n\n'
         'Worker summary:\n$workerSummary\n\n${_factsBlock(diff, extraFacts)}Diff:\n$diff';
