@@ -86,3 +86,32 @@ jobs:
         run: |
           if [ -f gradlew ]; then ./gradlew assembleRelease --stacktrace; else gradle assembleRelease --stacktrace; fi
 ''';
+
+/// Workflow files that sit outside `.github/workflows/` (e.g. `workflows/ci.yml`):
+/// GitHub never runs them, so the repo effectively has no CI for them.
+List<String> findMisplacedWorkflows(Iterable<String> paths) => [
+  for (final p in paths)
+    if (RegExp(r'(^|/)(workflows|\.workflows|\.workflow)/[^/]+\.ya?ml$').hasMatch(p) &&
+        !p.startsWith('.github/workflows/'))
+      p,
+];
+
+/// Persisted per repo in the notes, so "Android only" survives a short
+/// follow-up like "continue" and an app restart.
+const _scopeNotePrefix = 'Platform scope:';
+
+String scopeNoteLine(PlatformScope s) => '$_scopeNotePrefix ${s.name} only';
+
+PlatformScope scopeFromNotes(String notes) {
+  PlatformScope found = PlatformScope.any;
+  for (final line in notes.split('\n')) {
+    final m = RegExp('^\\s*(?:-\\s*)?$_scopeNotePrefix\\s*(android|ios|any)', caseSensitive: false)
+        .firstMatch(line);
+    if (m != null) {
+      found = PlatformScope.values.firstWhere(
+        (v) => v.name == m.group(1)!.toLowerCase(),
+      ); // the last line wins
+    }
+  }
+  return found;
+}

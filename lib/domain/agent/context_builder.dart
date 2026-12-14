@@ -61,7 +61,11 @@ class ContextBuilder {
     String repoMap = '',
     bool testFirst = false,
     PlatformScope platformScope = PlatformScope.any,
+    List<String> facts = const [],
   }) {
+    final factsBlock = facts.isEmpty
+        ? ''
+        : 'FACTS the app verified (treat as true, they beat your assumptions):\n${facts.map((f) => '- $f').join('\n')}\n\n';
     final scopeRule = platformScope == PlatformScope.any
         ? ''
         : '- PLATFORM SCOPE: the user limited this task to ${platformLabel(platformScope)} ONLY. Do not read, edit or comment on other platforms\' files or CI, and do not report their failures as problems of this task. A build is mandatory: if the repo has no ${platformLabel(platformScope)} workflow, add one (see the build gate message) and make it pass before opening the PR.\n';
@@ -95,7 +99,7 @@ ${testFirst ? '- TEST FIRST: add or update automated tests for your change. Befo
 - When done, summarise what changed in 2-4 lines and give the PR number.
 
 ${leaderPlan.trim().isEmpty ? '' : 'LEAD ENGINEER PLAN (follow it unless it conflicts with the rules; the lead will review your diff):\n${leaderPlan.trim()}\n'}
-Repo notes (saved by the user/assistant):
+${factsBlock}Repo notes (saved by the user/assistant):
 ${notes.trim().isEmpty ? '(none)' : notes.trim()}
 
 ${repoMap.trim().isEmpty ? '' : 'Code map (file: symbols  <- files that use it). Prefer it over exploring:\n${repoMap.trim()}\n\n'}File tree:

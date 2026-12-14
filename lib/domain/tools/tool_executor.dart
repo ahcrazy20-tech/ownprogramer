@@ -8,6 +8,7 @@ import '../agent/approval.dart';
 import '../chat.dart';
 import '../entities.dart';
 import '../platform_scope.dart';
+import '../pr_claims.dart';
 import '../supervisor/supervisor.dart';
 import 'edit_guards.dart';
 import 'tool_defs.dart';
@@ -76,6 +77,12 @@ class SessionState {
 
   /// Times the gate refused a PR because no CI exists for [platformScope].
   int scopeGateRefusals = 0;
+
+  /// Workflow files outside `.github/workflows/` (never run by GitHub).
+  List<String> misplacedWorkflows = const [];
+
+  /// The PR text was already checked against the diff once.
+  bool claimsChecked = false;
 
   /// edit_file calls that failed (old_text not found / ambiguous), by path.
   /// Cleared when a later edit of the same file succeeds.
@@ -832,10 +839,17 @@ class ToolExecutor {
     return CiState.success;
   }
 
-  String _scopeWorkflowHint() => state.platformScope == PlatformScope.android
+  String _misplacedHint() => state.misplacedWorkflows.isEmpty
+      ? ''
+      : 'NOTE: the repo already has workflow file(s) in the WRONG place: '
+          '${state.misplacedWorkflows.join(', ')}. GitHub only runs files under .github/workflows/, so '
+          'they never ran. read_file it, then create the same workflow under .github/workflows/ '
+          'with a workflow_dispatch trigger and push/pull_request triggers, instead of writing a new one from scratch. ';
+
+  String _scopeWorkflowHint() => _misplacedHint() + (state.platformScope == PlatformScope.android
       ? 'a workflow $androidWorkflowPath (triggers: push on ai/** and workflow_dispatch) '
           'that runs `gradle assembleDebug` and `assembleRelease`. Template:\n$androidWorkflowTemplate'
-      : 'a CI workflow for ${platformLabel(state.platformScope)} with push and workflow_dispatch triggers';
+      : 'a CI workflow for ${platformLabel(state.platformScope)} with push and workflow_dispatch triggers');
 
   Future<ToolResult> _openPr(Map<String, dynamic> a) async {
     final branch = _checkedBranch();
@@ -857,11 +871,27 @@ class ToolExecutor {
         isError: true,
       );
     }
+    final claimed = filesClaimedButNotChanged('$title\n$body', state.committedPaths);
+    if (claimed.isNotEmpty && !state.claimsChecked) {
+      state.claimsChecked = true;
+      return ToolResult(
+        'The PR title/description names files that are NOT in this branch\'s changes: '
+        '${claimed.join(', ')}. Files really changed: ${state.committedPaths.join(', ')}. '
+        'Either make those changes (edit_file) or rewrite the description so it only '
+        'describes what was actually committed, then call open_pull_request again.',
+        isError: true,
+      );
+    }
     final gate = await _buildGate(branch);
     if (gate != null) return gate;
+    final changedList = state.committedPaths.isEmpty
+        ? ''
+        : '\n\n**Files changed:** ${state.committedPaths.map((p) => '`$p`').join(', ')}'
+            '${claimed.isEmpty ? '' : '\n\n⚠️ The description above mentions files that are not part of this PR: ${claimed.join(', ')}.'}';
+    final withFiles = '$body$changedList';
     final verified = state.verification.isEmpty
-        ? body
-        : '$body\n\n**Verification:** ${state.verification}';
+        ? withFiles
+        : '$withFiles\n\n**Verification:** ${state.verification}';
     final fullBody = state.attachTrace && state.trace.isNotEmpty
         ? '$verified\n\n<details><summary>RepoPilot run trace</summary>\n\n```\n'
             '${Supervisor.renderTrace(state.trace, maxChars: 5000)}\n```\n\n</details>'
@@ -963,8 +993,8 @@ class ToolExecutor {
         }
         if (!state.ciHintGiven) {
           state.ciHintGiven = true;
-          return const ToolResult(
-            'Build gate: no CI ran for this branch. If the repo has a workflow with '
+          return ToolResult(
+            'Build gate: no CI ran for this branch. ${_misplacedHint()}If the repo has a workflow with '
             'workflow_dispatch, run it with run_workflow on this branch and wait with '
             'get_run_status; otherwise call open_pull_request again to proceed (the PR '
             'will be marked as NOT verified).',

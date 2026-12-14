@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:repopilot/data/github/github_service.dart';
 import 'package:repopilot/domain/entities.dart';
 import 'package:repopilot/domain/platform_scope.dart';
+import 'package:repopilot/domain/pr_claims.dart';
 import 'package:repopilot/domain/tools/tool_defs.dart';
 import 'package:repopilot/domain/tools/tool_executor.dart';
 
@@ -81,6 +82,44 @@ void main() {
     );
   });
 
+  test('scope survives in the repo notes', () {
+    expect(scopeFromNotes(''), PlatformScope.any);
+    expect(
+      scopeFromNotes('- other\n- ${scopeNoteLine(PlatformScope.android)}'),
+      PlatformScope.android,
+    );
+    expect(
+      scopeFromNotes(
+        '- ${scopeNoteLine(PlatformScope.android)}\n- ${scopeNoteLine(PlatformScope.ios)}',
+      ),
+      PlatformScope.ios,
+    );
+  });
+
+  test('workflows outside .github/workflows are found', () {
+    expect(
+      findMisplacedWorkflows([
+        'workflows/build-apk.yml',
+        '.github/workflows/build-ipa.yml',
+        'lib/a.dart',
+        'docs/workflows/x.yaml',
+      ]),
+      ['workflows/build-apk.yml', 'docs/workflows/x.yaml'],
+    );
+  });
+
+  test('PR text may only name files that are in the diff', () {
+    const changed = ['android/app/src/main/java/com/x/RuntimeProtection.kt'];
+    expect(
+      filesClaimedButNotChanged(
+        'Added `RuntimeProtection.kt`, edited ChessApplication.kt and build.gradle',
+        changed,
+      ),
+      ['ChessApplication.kt', 'build.gradle'],
+    );
+    expect(filesClaimedButNotChanged('Added RuntimeProtection.kt', changed), isEmpty);
+  });
+
   group('build gate with an Android-only task', () {
     ToolExecutor make(List<Map<String, dynamic>> runs, SessionState st) {
       final s = Scenario();
@@ -149,6 +188,35 @@ void main() {
       expect(r.isError, isFalse);
       expect(st.verification, contains('Android CI'));
       expect(st.openPrNumber, 9);
+    });
+
+    test('a description naming files that are not in the diff is refused once', () async {
+      final st = SessionState()
+        ..workingBranch = 'ai/task'
+        ..committedPaths.add('a/Foo.kt')
+        ..platformScope = PlatformScope.android;
+      final ex = make([_run(2, 'Build Android', androidWorkflowPath, 'success')], st);
+      final liar = call(ToolNames.openPullRequest, {
+        'title': 't',
+        'body': 'Also changed build.gradle and Foo.kt',
+      });
+      final first = await ex.execute(liar, yes);
+      expect(first.isError, isTrue);
+      expect(first.content, contains('build.gradle'));
+      final second = await ex.execute(liar, yes);
+      expect(second.isError, isFalse);
+      expect(st.openPrNumber, 9);
+    });
+
+    test('a misplaced workflow is pointed out when no CI ran', () async {
+      final st = SessionState()
+        ..workingBranch = 'ai/task'
+        ..misplacedWorkflows = ['workflows/build-apk.yml']
+        ..platformScope = PlatformScope.android;
+      final r = await make([], st).execute(open, yes);
+      expect(r.isError, isTrue);
+      expect(r.content, contains('workflows/build-apk.yml'));
+      expect(r.content, contains('WRONG place'));
     });
 
     test('a failing Android run still blocks the PR', () async {
