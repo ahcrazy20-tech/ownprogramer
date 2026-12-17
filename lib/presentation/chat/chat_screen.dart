@@ -660,13 +660,10 @@ class _PrBarState extends ConsumerState<_PrBar> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(
-      const Duration(seconds: 20),
-      (_) {
-        ref.invalidate(prBarProvider((widget.repo, widget.number)));
-        ref.invalidate(claudeFeedbackProvider((widget.repo, widget.number)));
-      },
-    );
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      ref.invalidate(prBarProvider((widget.repo, widget.number)));
+      ref.invalidate(claudeFeedbackProvider((widget.repo, widget.number)));
+    });
   }
 
   @override
@@ -822,9 +819,13 @@ class _PrBarState extends ConsumerState<_PrBar> {
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c, false), child: Text(s.cancel)),
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(s.cancel),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(c, true), child: Text(s.confirm)),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(s.confirm),
+          ),
         ],
       ),
     );
@@ -866,8 +867,10 @@ class _PrBarState extends ConsumerState<_PrBar> {
                   onPressed: widget.busy ? null : () => _askClaude(s),
                 )
               else if (feedback == null)
-                Text(s.claudeWaiting,
-                    style: Theme.of(context).textTheme.bodySmall)
+                Text(
+                  s.claudeWaiting,
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
               else
                 FilledButton.tonalIcon(
                   icon: const Icon(Icons.upgrade),
