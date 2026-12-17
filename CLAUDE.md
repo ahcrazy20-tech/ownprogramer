@@ -56,3 +56,10 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - `@claude` comments run Claude Code via `anthropics/claude-code-action` using the `CLAUDE_CODE_OAUTH_TOKEN` secret (Pro subscription). Keep runs cheap: Sonnet, `--max-turns 12`, 20-minute timeout.
 - Issues titled "Supervisor feedback: ..." come from the app's supervisor loop: Claude reviewed a PR opened by RepoPilot and reported problems in the app's own behaviour. Fix the cause with a minimal change, add a test in `test/`, keep `flutter analyze` and `flutter test` green, open a PR and do not merge it.
 - The run trace in PR bodies is built from `SessionState.trace` (`lib/domain/tools/tool_executor.dart`); keep it free of secrets and file contents.
+
+## Chat internals, resume and metrics
+- `chat_controller.dart` keeps orchestration only. State classes live in `chat_state.dart`, repo lookups in `repo_context.dart`, model selection in `provider_selection.dart`. Add new helpers there, not back into the controller.
+- The chat and its working branch/PR are saved after every message (`_saveProgress`); `historyInterrupted` drives the "Resume task" card after a restart.
+- Each task with a report is recorded in `TaskStatsStore` (risk level + request count) and shown on the usage screen.
+- `claudeAutoReview` also asks Claude to review large PRs (`largeDiffReason`: 8+ files or 400+ lines).
+- `test/e2e_task_test.dart` runs a scripted model through AgentLoop + ToolExecutor + a fake GitHub; extend it when a real failure is found.

@@ -9,7 +9,10 @@ import '../../domain/entities.dart';
 
 /// Explains the Claude supervisor setup and installs its workflow via a PR.
 Future<void> showSupervisorDialog(
-    BuildContext context, WidgetRef ref, RepoRef repo) {
+  BuildContext context,
+  WidgetRef ref,
+  RepoRef repo,
+) {
   final s = S.of(context);
   return showDialog<void>(
     context: context,
@@ -26,13 +29,19 @@ Future<void> showSupervisorDialog(
               final gh = ref.read(githubProvider);
               if (gh == null) throw AppException('Not signed in to GitHub.');
               final url = await SupervisorInstaller(gh).install(repo);
-              msg = url == null ? s.supervisorExists : s.supervisorPrOpened(url);
+              msg = url == null
+                  ? s.supervisorExists
+                  : s.supervisorPrOpened(url);
             } on AppException catch (e) {
               msg = e.message;
             }
             if (context.mounted) {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 12)));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(msg),
+                  duration: const Duration(seconds: 12),
+                ),
+              );
             }
           },
           child: Text(s.supervisorInstall),

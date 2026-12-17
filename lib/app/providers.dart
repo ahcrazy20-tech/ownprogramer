@@ -12,6 +12,7 @@ import '../data/notify/notifier.dart';
 import '../data/storage/local_stores.dart';
 import '../data/storage/router_store.dart';
 import '../data/storage/secure_store.dart';
+import '../data/storage/task_stats_store.dart';
 import '../data/update/update_service.dart';
 import '../domain/entities.dart';
 import '../domain/llm/llm_provider.dart';
@@ -34,6 +35,9 @@ final chatStoreProvider = Provider<ChatStore>(
 );
 final usageStoreProvider = Provider<UsageStore>(
   (ref) => UsageStore(ref.watch(prefsProvider)),
+);
+final taskStatsStoreProvider = Provider<TaskStatsStore>(
+  (ref) => TaskStatsStore(ref.watch(prefsProvider)),
 );
 final routerStoreProvider = Provider<RouterStore>(
   (ref) => RouterStore(ref.watch(prefsProvider)),

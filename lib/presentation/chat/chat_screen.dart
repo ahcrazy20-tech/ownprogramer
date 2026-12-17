@@ -391,8 +391,46 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
     }
     final err = st.error;
-    if (err != null) out.add(_errorCard(context, err, s));
+    if (err != null) {
+      out.add(_errorCard(context, err, s));
+    } else if (st.interrupted && !st.running) {
+      out.add(_resumeCard(context, s));
+    }
     return out;
+  }
+
+  /// The saved chat stopped in the middle of a task: offer to continue it.
+  Widget _resumeCard(BuildContext context, S s) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.interruptedTitle,
+              style: TextStyle(
+                color: scheme.onSecondaryContainer,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              s.interruptedBody,
+              style: TextStyle(color: scheme.onSecondaryContainer, fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: ref.read(chatControllerProvider(_ref).notifier).retry,
+              icon: const Icon(Icons.play_arrow),
+              label: Text(s.resumeTask),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _errorCard(BuildContext context, ChatError err, S s) {
@@ -660,13 +698,10 @@ class _PrBarState extends ConsumerState<_PrBar> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(
-      const Duration(seconds: 20),
-      (_) {
-        ref.invalidate(prBarProvider((widget.repo, widget.number)));
-        ref.invalidate(claudeFeedbackProvider((widget.repo, widget.number)));
-      },
-    );
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      ref.invalidate(prBarProvider((widget.repo, widget.number)));
+      ref.invalidate(claudeFeedbackProvider((widget.repo, widget.number)));
+    });
   }
 
   @override
@@ -822,9 +857,13 @@ class _PrBarState extends ConsumerState<_PrBar> {
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c, false), child: Text(s.cancel)),
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(s.cancel),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(c, true), child: Text(s.confirm)),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(s.confirm),
+          ),
         ],
       ),
     );
@@ -866,8 +905,10 @@ class _PrBarState extends ConsumerState<_PrBar> {
                   onPressed: widget.busy ? null : () => _askClaude(s),
                 )
               else if (feedback == null)
-                Text(s.claudeWaiting,
-                    style: Theme.of(context).textTheme.bodySmall)
+                Text(
+                  s.claudeWaiting,
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
               else
                 FilledButton.tonalIcon(
                   icon: const Icon(Icons.upgrade),

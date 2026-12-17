@@ -101,16 +101,21 @@ class _ApprovalCardState extends State<ApprovalCard> {
                           ),
                         ),
                     ],
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      value: _understood,
-                      onChanged: (v) =>
-                          setState(() => _understood = v ?? false),
-                      title: Text(
-                        s.understand,
-                        style: TextStyle(color: scheme.onErrorContainer),
+                    // Transparent Material: the tile paints its ink on the
+                    // nearest Material, which the tinted box above would hide.
+                    Material(
+                      type: MaterialType.transparency,
+                      child: CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: _understood,
+                        onChanged: (v) =>
+                            setState(() => _understood = v ?? false),
+                        title: Text(
+                          s.understand,
+                          style: TextStyle(color: scheme.onErrorContainer),
+                        ),
                       ),
                     ),
                   ],

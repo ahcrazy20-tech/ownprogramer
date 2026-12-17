@@ -96,3 +96,19 @@ class TurnReport {
     return ('🟢', 'خطر منخفض: البناء نجح والحقائق سليمة', 'Low risk: build passed and facts are clean');
   }
 }
+
+/// Why a PR is "big" enough for Claude's final review, or null when it is
+/// small. Read from the same diff summary the report uses.
+String? largeDiffReason(String diffText, {int maxFiles = 8, int maxLines = 400}) {
+  var files = 0, lines = 0;
+  for (final m in RegExp(
+    r'^FILE: (.+?) \((\w+) \+(\d+) -(\d+)\)\s*$',
+    multiLine: true,
+  ).allMatches(diffText)) {
+    files++;
+    lines += int.parse(m.group(3)!) + int.parse(m.group(4)!);
+  }
+  if (files >= maxFiles) return 'the PR is large ($files files)';
+  if (lines >= maxLines) return 'the PR is large ($lines changed lines)';
+  return null;
+}

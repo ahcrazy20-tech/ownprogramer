@@ -9,11 +9,10 @@ import '../../data/github/github_service.dart';
 import '../../app/settings.dart';
 import '../../core/errors.dart';
 import '../../data/storage/router_store.dart';
-import '../../data/storage/secure_store.dart';
+import '../../data/storage/task_stats_store.dart';
 import '../../domain/agent/agent_loop.dart';
 import '../../domain/agent/leader.dart';
 import '../../domain/agent/orchestrator.dart';
-import '../../domain/llm/llm_provider.dart';
 import '../../domain/model_config.dart';
 import '../../domain/platform_scope.dart';
 import '../../domain/routing/router.dart';
@@ -21,7 +20,6 @@ import '../../domain/agent/approval.dart';
 import '../../domain/agent/auto_merge.dart';
 import '../../domain/agent/context_builder.dart';
 import '../../domain/chat.dart';
-import '../../domain/repomap/repo_map.dart';
 import '../../domain/supervisor/supervisor.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
@@ -32,111 +30,23 @@ import '../../domain/report.dart';
 import '../../domain/status_question.dart';
 import '../../domain/tools/edit_guards.dart';
 import '../../domain/tools/tool_executor.dart';
+import 'chat_state.dart';
+import 'provider_selection.dart';
+import 'repo_context.dart';
 
-class PendingApproval {
-  PendingApproval(this.request) : completer = Completer<bool>();
-  final ApprovalRequest request;
-  final Completer<bool> completer;
-}
-
-enum ChatErrorKind { quota, auth, budget, model, other }
-
-class ChatError {
-  const ChatError(this.kind, this.message);
-  final ChatErrorKind kind;
-  final String message;
-}
-
-class ChatState {
-  const ChatState({
-    this.messages = const [],
-    this.streaming = '',
-    this.running = false,
-    this.currentTool,
-    this.pending,
-    this.error,
-    this.modelId = 'gemini',
-    this.chatTokens = 0,
-    this.limitReached = false,
-    this.notice,
-    this.branch,
-    this.prNumber,
-    this.queue = const [],
-    this.claudeAsked = const {},
-  });
-  final List<ChatMessage> messages;
-  final String streaming;
-  final bool running;
-  final ToolCall? currentTool;
-  final PendingApproval? pending;
-  final ChatError? error;
-  final String modelId;
-  final int chatTokens;
-  final bool limitReached;
-
-  /// Non-error info line, e.g. "switched to fallback model".
-  final String? notice;
-  final String? branch;
-
-  /// The PR opened in this chat (shown in the merge bar).
-  final int? prNumber;
-
-  /// Tasks waiting to run after the current one.
-  final List<String> queue;
-
-  /// PR numbers already sent to Claude for review in this chat.
-  final Set<int> claudeAsked;
-
-  ChatState copyWith({
-    List<ChatMessage>? messages,
-    String? streaming,
-    bool? running,
-    Object? currentTool = _keep,
-    Object? pending = _keep,
-    Object? error = _keep,
-    String? modelId,
-    int? chatTokens,
-    bool? limitReached,
-    Object? notice = _keep,
-    String? branch,
-    int? prNumber,
-    List<String>? queue,
-    Set<int>? claudeAsked,
-  }) => ChatState(
-    messages: messages ?? this.messages,
-    streaming: streaming ?? this.streaming,
-    running: running ?? this.running,
-    currentTool: identical(currentTool, _keep)
-        ? this.currentTool
-        : currentTool as ToolCall?,
-    pending: identical(pending, _keep)
-        ? this.pending
-        : pending as PendingApproval?,
-    error: identical(error, _keep) ? this.error : error as ChatError?,
-    modelId: modelId ?? this.modelId,
-    chatTokens: chatTokens ?? this.chatTokens,
-    limitReached: limitReached ?? this.limitReached,
-    notice: identical(notice, _keep) ? this.notice : notice as String?,
-    branch: branch ?? this.branch,
-    prNumber: prNumber ?? this.prNumber,
-    queue: queue ?? this.queue,
-    claudeAsked: claudeAsked ?? this.claudeAsked,
-  );
-}
-
-const Object _keep = Object();
+export 'chat_state.dart';
 
 /// Claude's "RepoPilot feedback" section from a review comment on the PR, if any.
-final claudeFeedbackProvider =
-    FutureProvider.autoDispose.family<String?, (RepoRef, int)>((ref, a) async {
-  final comments = await requireGitHub(ref).listIssueComments(a.$1, a.$2);
-  for (final (login, body) in comments.reversed) {
-    if (!login.toLowerCase().startsWith('claude')) continue;
-    final f = Supervisor.extractFeedback(body);
-    if (f != null) return f;
-  }
-  return null;
-});
+final claudeFeedbackProvider = FutureProvider.autoDispose
+    .family<String?, (RepoRef, int)>((ref, a) async {
+      final comments = await requireGitHub(ref).listIssueComments(a.$1, a.$2);
+      for (final (login, body) in comments.reversed) {
+        if (!login.toLowerCase().startsWith('claude')) continue;
+        final f = Supervisor.extractFeedback(body);
+        if (f != null) return f;
+      }
+      return null;
+    });
 
 /// Live status of the PR shown in the chat's merge bar.
 final prBarProvider = FutureProvider.autoDispose
@@ -164,8 +74,14 @@ class ChatController extends Notifier<ChatState> {
       ..clear()
       ..addAll(_sanitize(saved));
     _session.seedFromHistory(_history);
+    final snap = ref.read(chatStoreProvider).loadSession(repo.fullName);
+    _session.workingBranch = snap.branch;
+    _session.openPrNumber = snap.pr;
     return ChatState(
       messages: List.of(_history),
+      branch: snap.branch,
+      prNumber: snap.pr,
+      interrupted: historyInterrupted(_history),
       modelId: ref.read(settingsProvider).smartRouting
           ? 'auto'
           : ref.read(settingsProvider).defaultModelId,
@@ -227,7 +143,9 @@ class ChatController extends Notifier<ChatState> {
     if (t.isEmpty && images.isEmpty) return;
     if (state.running && images.isEmpty && isStatusQuestion(t)) {
       // Answered at once from settings, even while a task is running.
-      _history.add(ChatMessage.note('${t.isEmpty ? '' : '❓ $t\n\n'}${statusText()}'));
+      _history.add(
+        ChatMessage.note('${t.isEmpty ? '' : '❓ $t\n\n'}${statusText()}'),
+      );
       state = state.copyWith(messages: List.of(_history));
       return;
     }
@@ -265,7 +183,10 @@ class ChatController extends Notifier<ChatState> {
 
     String chain(List<String> ids) => ids.isEmpty
         ? s.notSet
-        : ids.where((i) => settings.models.any((m) => m.id == i)).map(label).join(' > ');
+        : ids
+              .where((i) => settings.models.any((m) => m.id == i))
+              .map(label)
+              .join(' > ');
     final worker = state.modelId == 'auto'
         ? chain(settings.workerChain)
         : label(state.modelId);
@@ -308,7 +229,11 @@ class ChatController extends Notifier<ChatState> {
         _note(s.mergeAlready(n));
         return;
       }
-      final ci = await gh.ciStateScoped(repo, pr.headSha, _session.platformScope);
+      final ci = await gh.ciStateScoped(
+        repo,
+        pr.headSha,
+        _session.platformScope,
+      );
       if (ci == CiState.pending) {
         _note(s.mergeCiPending(n));
         return;
@@ -337,6 +262,7 @@ class ChatController extends Notifier<ChatState> {
     }
     final msg = ChatMessage.user(t, images: images);
     _history.add(msg);
+    unawaited(_saveProgress());
     _session.turn++;
     _requestsThisTurn = 0;
     _session.commitsThisTurn = 0;
@@ -354,13 +280,23 @@ class ChatController extends Notifier<ChatState> {
   /// Re-runs the last turn after an error (e.g. after switching model).
   Future<void> retry() async {
     if (state.running) return;
-    state = state.copyWith(error: null, notice: null, limitReached: false);
+    state = state.copyWith(
+      error: null,
+      notice: null,
+      limitReached: false,
+      interrupted: false,
+    );
     await _runTurn();
   }
 
   Future<void> _runTurn() async {
     _cancelled = false;
-    state = state.copyWith(running: true, streaming: '', error: null);
+    state = state.copyWith(
+      running: true,
+      streaming: '',
+      error: null,
+      interrupted: false,
+    );
     final settings = ref.read(settingsProvider);
     final store = ref.read(secureStoreProvider);
     final router = ref.read(routerStoreProvider);
@@ -375,10 +311,12 @@ class ChatController extends Notifier<ChatState> {
     var ok = false;
     try {
       final gh = requireGitHub(ref);
-      final workers = await _workerProviders(settings, store, router, tier);
+      final workers = await ProviderSelector(state.modelId)
+          .workers(settings, store, router, tier);
       Leader? leader;
       if (settings.leaderMode && TaskClassifier.useLeader(tier)) {
-        final leaders = await _leaderProviders(settings, store, router, tier);
+        final leaders = await ProviderSelector(state.modelId)
+            .leaders(settings, store, router, tier);
         if (leaders.isNotEmpty) {
           leader = Leader(
             leaders,
@@ -427,7 +365,7 @@ class ChatController extends Notifier<ChatState> {
         }
       }
       _tree ??= await _loadTree(gh);
-      _repoMap ??= await _loadRepoMap(gh);
+      _repoMap ??= await loadRepoMap(gh, repo, ref.read(repoMapStoreProvider));
       _session.testFirst = settings.testFirst;
       final notesStore = ref.read(notesStoreProvider);
       if (!_scopeLoaded) {
@@ -461,7 +399,8 @@ class ChatController extends Notifier<ChatState> {
       final notes = await ref.read(notesStoreProvider).read(repo.fullName);
       // Small request limits (e.g. Groq's 8000 tokens) need a lean prompt.
       final firstId = workers.first.id;
-      final firstLimit = router.learnedRequestLimit(firstId) ??
+      final firstLimit =
+          router.learnedRequestLimit(firstId) ??
           knownRequestLimit(settings.modelById(firstId));
       final small = firstLimit != null && firstLimit < 16000;
       final executor = ToolExecutor(
@@ -500,13 +439,15 @@ class ChatController extends Notifier<ChatState> {
         commitsThisTurn: () => _session.commitsThisTurn,
         fetchDiff: () => gh.diffAgainstDefault(repo, _session.workingBranch!),
         allowLargeChange: () => _session.allowLargeChange,
-        usageCheck: (removed) => _removedUsages(gh, removed),
+        usageCheck: (removed) => findRemovedUsages(gh, repo, removed),
         preload: small || tier == TaskTier.light
             ? null
-            : (plan) => _preloadPlanFiles(gh, plan),
+            : (plan) => preloadPlanFiles(gh, repo, _session, plan, _tree ?? ''),
         ciFacts: () async => [
-          if (_session.verification.isNotEmpty) 'Build: ${_session.verification}'
-          else 'Build: no CI result is available for this branch (NOT verified).',
+          if (_session.verification.isNotEmpty)
+            'Build: ${_session.verification}'
+          else
+            'Build: no CI result is available for this branch (NOT verified).',
           if (_session.platformScope != PlatformScope.any)
             'Task scope: ${platformLabel(_session.platformScope)} only. CI and files of other platforms are out of scope and must not be touched or judged.',
           if (_session.baselineBroken != null)
@@ -533,7 +474,9 @@ class ChatController extends Notifier<ChatState> {
                 : notes,
             languageName: langName,
             workingBranch: _session.workingBranch,
-            leaderPlan: small && plan.length > 1200 ? plan.substring(0, 1200) : plan,
+            leaderPlan: small && plan.length > 1200
+                ? plan.substring(0, 1200)
+                : plan,
             repoMap: small ? '' : (_repoMap ?? ''),
             testFirst: settings.testFirst,
             platformScope: _session.platformScope,
@@ -556,13 +499,15 @@ class ChatController extends Notifier<ChatState> {
       );
       usedWorkerId = loop.lastProviderId;
       ok = true;
+      String? bigDiffReason;
       if (_session.commitsThisTurn > 0) {
-        _mergeBlock = outcome.leaderApproved == false || outcome.debugApproved == false
+        _mergeBlock =
+            outcome.leaderApproved == false || outcome.debugApproved == false
             ? 'leader/debug review not approved'
             : null;
       }
       if (_session.commitsThisTurn > 0 && !_cancelled) {
-        await _postReport(gh, outcome);
+        bigDiffReason = await _postReport(gh, outcome);
       }
       if (settings.autoMerge &&
           !_cancelled &&
@@ -577,8 +522,8 @@ class ChatController extends Notifier<ChatState> {
         final why = _session.riskyThisTurn
             ? 'the safety guard flagged a sensitive edit (unread files, large rewrite, workflows or deletes)'
             : (!outcome.allApproved && leader != null)
-                ? 'the leader or debug reviewer did not approve'
-                : null;
+            ? 'the leader or debug reviewer did not approve'
+            : bigDiffReason;
         if (why != null) await askClaude(why);
       }
       unawaited(_notifyIfBackground());
@@ -616,7 +561,7 @@ class ChatController extends Notifier<ChatState> {
         branch: _session.workingBranch,
         prNumber: _session.openPrNumber,
       );
-      await ref.read(chatStoreProvider).save(repo.fullName, _history);
+      await _saveProgress();
     }
   }
 
@@ -641,42 +586,6 @@ class ChatController extends Notifier<ChatState> {
     );
   }
 
-  /// Code map, cached per default-branch commit. Built from up to 60 files.
-  Future<String> _loadRepoMap(GitHubService gh) async {
-    try {
-      final store = ref.read(repoMapStoreProvider);
-      final sha = await gh.branchSha(repo, repo.defaultBranch);
-      final cached = store.read(repo.fullName, sha);
-      if (cached != null) return cached;
-      final tree = await gh.getTree(repo);
-      final files = tree.where(RepoMap.isSource).take(60).toList();
-      final texts = <String, String>{};
-      for (var i = 0; i < files.length; i += 8) {
-        final batch = files.skip(i).take(8);
-        final got = await Future.wait(
-          batch.map((f) async {
-            try {
-              return MapEntry(
-                f.path,
-                (await gh.readFile(repo, f.path, maxChars: 40000)).text,
-              );
-            } on AppException {
-              return null;
-            }
-          }),
-        );
-        for (final e in got) {
-          if (e != null) texts[e.key] = e.value;
-        }
-      }
-      final map = RepoMap.render(texts);
-      await store.write(repo.fullName, sha, map);
-      return map;
-    } on AppException {
-      return '';
-    }
-  }
-
   static String _clip(String s, int max) {
     final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
     return t.length > max ? '${t.substring(0, max)}…' : t;
@@ -697,13 +606,11 @@ class ChatController extends Notifier<ChatState> {
     try {
       final gh = requireGitHub(ref);
       final svc = CloudAgentService(gh);
-      final usable = await _usable(settings, store);
+      final usable = await ProviderSelector(state.modelId)
+          .usable(settings, store);
       final id = state.modelId != 'auto'
           ? state.modelId
-          : settings.workerChain.firstWhere(
-              usable.contains,
-              orElse: () => '',
-            );
+          : settings.workerChain.firstWhere(usable.contains, orElse: () => '');
       if (id.isEmpty || !settings.models.any((m) => m.id == id)) {
         _note(s.cloudNoModel);
         return;
@@ -762,7 +669,8 @@ class ChatController extends Notifier<ChatState> {
       final pr = await gh.openPullRequest(
         repo,
         title: _clip(task.trim(), 70),
-        body: '${result.summary.isEmpty ? task.trim() : result.summary}\n\n'
+        body:
+            '${result.summary.isEmpty ? task.trim() : result.summary}\n\n'
             '**Verification:** $verification\n\n'
             'Files: ${result.changed.join(', ')}\n\n'
             'Cloud run: ${result.runUrl}',
@@ -832,28 +740,6 @@ class ChatController extends Notifier<ChatState> {
 
   /// Non-null when the PR's latest CI run failed before compile/tests ran:
   /// merging would ship code nobody has built.
-  Future<String?> _ciNeverBuilt(GitHubService gh, int n) async {
-    try {
-      final pr = await gh.getPullRequest(repo, n);
-      final runs = await gh.listRuns(repo, branch: pr.headRef, perPage: 5);
-      final done = runs.where((r) => r.isCompleted).toList();
-      if (done.isEmpty) return null;
-      final latest = done.first;
-      if (!latest.isFailure) return null;
-      final jobs = await gh.listJobs(repo, latest.id);
-      if (jobsNeverBuilt(jobs)) {
-        return 'Merge blocked: CI failed before the code was built or tested '
-            '("${latest.name}" stopped early), so nobody has verified this change. '
-            'Fix the CI setup first, or ask the worker to fix it.';
-      }
-      if (_session.baselineBroken == null) {
-        return 'Merge blocked: CI is failing on this PR. Ask the worker to fix '
-            'the build first (the app does not merge red builds).';
-      }
-    } catch (_) {}
-    return null;
-  }
-
   /// Set when the leader / debug reviewer / app checks rejected the PR.
   String? _mergeBlock;
 
@@ -863,7 +749,7 @@ class ChatController extends Notifier<ChatState> {
     final n = _session.openPrNumber ?? state.prNumber;
     if (n == null) return;
     final gh0 = requireGitHub(ref);
-    final ciBlock = await _ciNeverBuilt(gh0, n);
+    final ciBlock = await ciMergeBlock(gh0, repo, _session, n);
     if (ciBlock != null) throw AppException(ciBlock);
     final blocked = _mergeBlock;
     if (blocked != null) {
@@ -893,64 +779,46 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
-  Future<void> _postReport(GitHubService gh, TurnOutcome outcome) async {
+  /// Posts the app's report; returns why the PR counts as large (or null).
+  Future<String?> _postReport(GitHubService gh, TurnOutcome outcome) async {
     try {
       final branch = _session.workingBranch;
-      if (branch == null) return;
+      if (branch == null) return null;
       final diff = await gh.diffAgainstDefault(repo, branch);
-      _note(
-        TurnReport.build(
-          arabic: ref.read(settingsProvider).languageCode == 'ar',
-          prNumber: _session.openPrNumber,
-          diffText: diff,
-          verification: _session.verification,
-          failedEdits: Map.of(_session.failedEdits),
-          leaderApproved: outcome.leaderApproved,
-          debugApproved: outcome.debugApproved,
-          baselineBroken: _session.baselineBroken,
-          committedPaths: Set.of(_session.committedPaths),
-          requests: _requestsThisTurn,
-        ),
+      final report = TurnReport.build(
+        arabic: ref.read(settingsProvider).languageCode == 'ar',
+        prNumber: _session.openPrNumber,
+        diffText: diff,
+        verification: _session.verification,
+        failedEdits: Map.of(_session.failedEdits),
+        leaderApproved: outcome.leaderApproved,
+        debugApproved: outcome.debugApproved,
+        baselineBroken: _session.baselineBroken,
+        committedPaths: Set.of(_session.committedPaths),
+        requests: _requestsThisTurn,
       );
-    } catch (_) {}
+      _note(report);
+      final level = levelOfReport(report);
+      if (level != null) {
+        await ref
+            .read(taskStatsStoreProvider)
+            .add(
+              TaskRecord(
+                repo: repo.fullName,
+                level: level,
+                requests: _requestsThisTurn,
+                at: DateTime.now(),
+              ),
+            );
+      }
+      return largeDiffReason(diff);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Requests the worker made in the current turn (for the report/budget).
   int _requestsThisTurn = 0;
-
-  /// Reads the files the plan names and hands them to the worker up front,
-  /// saving the read_file round trips (each is a request on a free quota).
-  Future<String> _preloadPlanFiles(GitHubService gh, String plan) async {
-    final paths = planFiles(plan, _tree ?? '');
-    if (paths.isEmpty) return '';
-    final b = StringBuffer(
-      '\n\nFILES PRE-READ BY THE APP (do not read_file them again; copy old_text '
-      'verbatim from here):\n',
-    );
-    var any = false;
-    for (final p in paths) {
-      try {
-        final ref = _session.workingBranch;
-        final f = await gh.readFileOrNull(
-          repo,
-          p,
-          ref: ref,
-          maxChars: 6000,
-        );
-        if (f == null) continue;
-        _session.markSeen(p);
-        any = true;
-        b.writeln('### $p${f.truncated ? ' (TRUNCATED: use read_file with start_line for the rest)' : ''}');
-        b.writeln('```');
-        b.writeln(f.text);
-        b.writeln('```');
-      } catch (_) {
-        // Pre-reading is best effort.
-      }
-    }
-    _session.log('preloaded ${paths.length} plan file(s)');
-    return any ? b.toString() : '';
-  }
 
   /// Warns before a task that the worker's daily quota may not cover.
   void _warnBudget(RouterStore router, AppSettings s, String? workerId) {
@@ -972,16 +840,17 @@ class ChatController extends Notifier<ChatState> {
     if (_baselineChecked) return;
     _baselineChecked = true;
     try {
-      final runs = (await gh.listRuns(repo, branch: repo.defaultBranch, perPage: 10))
-          .where(
-            (r) =>
-                r.isCompleted &&
-                workflowMatchesScope(
-                  _session.platformScope,
-                  classifyWorkflow(r.name, r.path),
-                ),
-          )
-          .toList();
+      final runs =
+          (await gh.listRuns(repo, branch: repo.defaultBranch, perPage: 10))
+              .where(
+                (r) =>
+                    r.isCompleted &&
+                    workflowMatchesScope(
+                      _session.platformScope,
+                      classifyWorkflow(r.name, r.path),
+                    ),
+              )
+              .toList();
       if (runs.isEmpty || !runs.first.isFailure) return;
       final jobs = await gh.listJobs(repo, runs.first.id);
       final a = analyzeJobs(jobs);
@@ -993,44 +862,17 @@ class ChatController extends Notifier<ChatState> {
           }
         }
       }
-      _session.baselineBroken = where.isEmpty ? 'CI fails' : 'fails at "$where"';
+      _session.baselineBroken = where.isEmpty
+          ? 'CI fails'
+          : 'fails at "$where"';
       final s = S(ref.read(settingsProvider).languageCode);
       _note(s.baselineWarning(repo.defaultBranch, where, a));
-      _session.log('baseline: ${repo.defaultBranch} CI already failing: $where');
+      _session.log(
+        'baseline: ${repo.defaultBranch} CI already failing: $where',
+      );
     } catch (_) {
       // Best effort: CI info may be unavailable.
     }
-  }
-
-  /// Searches the default branch for users of declarations removed by the
-  /// branch (the worker may have deleted something other files still call).
-  Future<List<String>> _removedUsages(
-    GitHubService gh,
-    Map<String, List<String>> removed,
-  ) async {
-    final out = <String>[];
-    var n = 0;
-    for (final e in removed.entries) {
-      for (final name in e.value) {
-        if (n++ >= 8) return out;
-        final hits = await gh.searchCode(repo, name);
-        final users = {
-          for (final h in hits)
-            if (h['path'] != e.key &&
-                (h['snippet'] == null ||
-                    h['snippet']!.isEmpty ||
-                    mentionsWord(h['snippet']!, name)))
-              h['path']!,
-        };
-        if (users.isNotEmpty) {
-          out.add(
-            '"$name" was removed from ${e.key} but is still used in: '
-            '${users.take(5).join(', ')}. Restore it or update the users.',
-          );
-        }
-      }
-    }
-    return out;
   }
 
   Future<void> _autoMerge(GitHubService gh, TurnOutcome outcome) async {
@@ -1046,7 +888,10 @@ class ChatController extends Notifier<ChatState> {
         fetch: () async {
           final pr = await gh.getPullRequest(repo, n);
           if (pr.merged) return (true, CiState.none);
-          return (false, await gh.ciStateScoped(repo, pr.headSha, _session.platformScope));
+          return (
+            false,
+            await gh.ciStateScoped(repo, pr.headSha, _session.platformScope),
+          );
         },
         merge: mergeOpenPr,
         delay: () => Future<void>.delayed(const Duration(seconds: 20)),
@@ -1069,86 +914,6 @@ class ChatController extends Notifier<ChatState> {
     } on AppException {
       _note(s.autoMergeStopped(s.whyNotMergeable));
     }
-  }
-
-  /// Config ids that can actually be used (key saved, model chosen).
-  Future<Set<String>> _usable(AppSettings s, SecureStore store) async {
-    final out = <String>{};
-    for (final m in s.models) {
-      final key = await store.aiKey(m.keyRef);
-      if (key == null || key.isEmpty) continue;
-      if (m.model.isEmpty) continue;
-      if (m.kind == ProviderKind.openai && m.baseUrl.isEmpty) continue;
-      out.add(m.id);
-    }
-    return out;
-  }
-
-  Map<String, int> _limits(AppSettings s) => {
-    for (final m in s.models) m.id: m.dailyLimit,
-  };
-
-  Future<List<LlmProvider>> _workerProviders(
-    AppSettings s,
-    SecureStore store,
-    RouterStore router,
-    TaskTier tier,
-  ) async {
-    if (state.modelId == 'auto') {
-      var ids = ModelRouter.order(
-        chain: s.workerChain,
-        available: await _usable(s, store),
-        tier: tier,
-        state: router,
-        dailyLimits: _limits(s),
-      );
-      // Tiny per-request limits (e.g. Groq 8K) cannot hold an agent prompt:
-      // keep them only for light tasks, or when nothing else is available.
-      if (tier != TaskTier.light) {
-        final roomy = ids.where((id) {
-          final lim = knownRequestLimit(s.modelById(id));
-          return lim == null || lim >= 12000;
-        }).toList();
-        if (roomy.isNotEmpty) ids = roomy;
-      }
-      if (ids.isEmpty) {
-        throw LlmAuthException(
-          'No worker model is ready. Add a key and pick a model in Settings.',
-        );
-      }
-      return [
-        for (final id in ids) await buildLlmProvider(s.modelById(id), store),
-      ];
-    }
-    final primary = await buildLlmProvider(s.modelById(state.modelId), store);
-    final providers = [primary];
-    final fbId = s.fallbackModelId;
-    if (fbId != null && fbId != state.modelId) {
-      try {
-        providers.add(await buildLlmProvider(s.modelById(fbId), store));
-      } on AppException {
-        // Fallback not configured; ignore.
-      }
-    }
-    return providers;
-  }
-
-  Future<List<LlmProvider>> _leaderProviders(
-    AppSettings s,
-    SecureStore store,
-    RouterStore router,
-    TaskTier tier,
-  ) async {
-    final ids = ModelRouter.order(
-      chain: s.leaderChain,
-      available: await _usable(s, store),
-      tier: tier,
-      state: router,
-      dailyLimits: _limits(s),
-    );
-    return [
-      for (final id in ids) await buildLlmProvider(s.modelById(id), store),
-    ];
   }
 
   void _recordFailure(RouterStore router, String id, TaskTier tier, Object e) {
@@ -1178,6 +943,18 @@ class ChatController extends Notifier<ChatState> {
     });
   }
 
+  /// Saves the chat and its branch/PR after every message, so a task that is
+  /// cut off (app closed, crash, no connection) can be resumed.
+  Future<void> _saveProgress() async {
+    final store = ref.read(chatStoreProvider);
+    await store.save(repo.fullName, _history);
+    await store.saveSession(
+      repo.fullName,
+      _session.workingBranch,
+      _session.openPrNumber,
+    );
+  }
+
   void _onEvent(AgentEvent e, RouterStore router, TaskTier tier) {
     switch (e) {
       case AgentTextDelta(:final text):
@@ -1188,8 +965,11 @@ class ChatController extends Notifier<ChatState> {
         if (message.role == ChatRole.note) {
           _session.log('note: ${_clip(message.text, 300)}');
         } else if (message.role == ChatRole.user && message.hidden) {
-          _session.log('NUDGE: worker announced a plan but called no tool; pushed it to act');
-        } else if (message.role == ChatRole.assistant && message.text.isNotEmpty) {
+          _session.log(
+            'NUDGE: worker announced a plan but called no tool; pushed it to act',
+          );
+        } else if (message.role == ChatRole.assistant &&
+            message.text.isNotEmpty) {
           _session.log('assistant: ${_clip(message.text, 160)}');
         }
         state = state.copyWith(
@@ -1199,6 +979,7 @@ class ChatController extends Notifier<ChatState> {
           branch: _session.workingBranch,
           prNumber: _session.openPrNumber,
         );
+        unawaited(_saveProgress());
       case AgentToolStarted(:final call):
         state = state.copyWith(currentTool: call);
       case AgentUsageEvent(:final usage, :final providerId):

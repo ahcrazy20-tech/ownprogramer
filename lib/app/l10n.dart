@@ -86,40 +86,70 @@ class S {
     'Revert PR opened. Merge it to finish the rollback.',
   );
   String get unreadFilesHelp => _t(
-      'الموديل هيكتب الملفات دي كاملة من غير ما يقراها في المحادثة دي، فممكن يمسح كود موجود. الأسلم ترفض وتقوله يقراها الأول.',
-      'The model will overwrite these files in full without having read them in this chat, which can erase existing code. Safer: reject and ask it to read them first.');
+    'الموديل هيكتب الملفات دي كاملة من غير ما يقراها في المحادثة دي، فممكن يمسح كود موجود. الأسلم ترفض وتقوله يقراها الأول.',
+    'The model will overwrite these files in full without having read them in this chat, which can erase existing code. Safer: reject and ask it to read them first.',
+  );
   String claudeAsked(int n) => _t(
-      '📨 اتبعت PR #$n لـ Claude للمراجعة. هيرد بتعليق على الـ PR.',
-      '📨 PR #$n sent to Claude for review. It will reply with a comment on the PR.');
-  String claudeAskFailed(String m) => _t('تعذر طلب مراجعة Claude: $m', 'Could not ask Claude: $m');
-  String feedbackSent(String url) => _t('✅ اتفتحت issue لتطوير التطبيق: $url', '✅ Issue opened to improve the app: $url');
+    '📨 اتبعت PR #$n لـ Claude للمراجعة. هيرد بتعليق على الـ PR.',
+    '📨 PR #$n sent to Claude for review. It will reply with a comment on the PR.',
+  );
+  String claudeAskFailed(String m) =>
+      _t('تعذر طلب مراجعة Claude: $m', 'Could not ask Claude: $m');
+  String feedbackSent(String url) => _t(
+    '✅ اتفتحت issue لتطوير التطبيق: $url',
+    '✅ Issue opened to improve the app: $url',
+  );
   String get claudeReview => _t('مراجعة Claude', 'Ask Claude');
   String get claudeWaiting => _t('Claude بيراجع…', 'Claude is reviewing…');
-  String get sendFeedback => _t('ابعت ملاحظات Claude لتطوير التطبيق', 'Send Claude\'s feedback to improve the app');
+  String get sendFeedback => _t(
+    'ابعت ملاحظات Claude لتطوير التطبيق',
+    'Send Claude\'s feedback to improve the app',
+  );
   String get feedbackConfirm => _t(
-      'هتتفتح issue عامة في ahcrazy20-tech/ownprogramer بالنص ده. راجعه وتأكد إنه من غير كود أو أسرار خاصة قبل ما توافق:',
-      'A public issue will be opened in ahcrazy20-tech/ownprogramer with this text. Check it has no private code or secrets before approving:');
+    'هتتفتح issue عامة في ahcrazy20-tech/ownprogramer بالنص ده. راجعه وتأكد إنه من غير كود أو أسرار خاصة قبل ما توافق:',
+    'A public issue will be opened in ahcrazy20-tech/ownprogramer with this text. Check it has no private code or secrets before approving:',
+  );
   String get claudeSupervisor => _t('مشرف Claude', 'Claude supervisor');
-  String get claudeAutoReview => _t('مراجعة Claude تلقائية للمشبوه فقط', 'Auto-ask Claude only for risky PRs');
+  String get claudeAutoReview => _t(
+    'مراجعة Claude تلقائية للمشبوه والكبير فقط',
+    'Auto-ask Claude only for risky or large PRs',
+  );
   String get claudeAutoReviewHelp => _t(
-      'يطلب المراجعة لوحده لما الحارس يحذّر أو القائد يرفض أو الـ CI يفشل. الباقي بزر يدوي. كل مراجعة تستهلك من اشتراكك.',
-      'Asks by itself when the guard warns, the leader rejects or CI fails. Everything else uses the button. Each review uses your subscription.');
-  String get attachTrace => _t('إضافة أثر التشغيل لوصف الـ PR', 'Add the run trace to PR descriptions');
-  String get attachTraceHelp => _t('ملخص مطوي بخطوات الأجنت يساعد Claude يفهم اللي حصل.', 'A collapsed summary of the agent\'s steps that helps Claude understand what happened.');
-  String get supervisorInstall => _t('ثبّت مشرف Claude في الريبو ده', 'Install the Claude supervisor in this repo');
-  String get supervisorExists => _t('المشرف مثبّت بالفعل في الريبو ده.', 'The supervisor workflow already exists in this repo.');
-  String supervisorPrOpened(String url) => _t('اتفتح PR لإضافة المشرف: $url\nادمجه، وبعدها أضف سر CLAUDE_CODE_OAUTH_TOKEN في إعدادات الريبو.', 'PR opened to add the supervisor: $url\nMerge it, then add the CLAUDE_CODE_OAUTH_TOKEN secret in the repo settings.');
+    'يطلب المراجعة لوحده لما الحارس يحذّر أو القائد يرفض أو الـ CI يفشل أو الـ PR كبير (8 ملفات أو 400 سطر). الباقي بزر يدوي. كل مراجعة تستهلك من اشتراكك.',
+    'Asks by itself when the guard warns, the leader rejects, CI fails or the PR is large (8 files or 400 lines). Everything else uses the button. Each review uses your subscription.',
+  );
+  String get attachTrace => _t(
+    'إضافة أثر التشغيل لوصف الـ PR',
+    'Add the run trace to PR descriptions',
+  );
+  String get attachTraceHelp => _t(
+    'ملخص مطوي بخطوات الأجنت يساعد Claude يفهم اللي حصل.',
+    'A collapsed summary of the agent\'s steps that helps Claude understand what happened.',
+  );
+  String get supervisorInstall => _t(
+    'ثبّت مشرف Claude في الريبو ده',
+    'Install the Claude supervisor in this repo',
+  );
+  String get supervisorExists => _t(
+    'المشرف مثبّت بالفعل في الريبو ده.',
+    'The supervisor workflow already exists in this repo.',
+  );
+  String supervisorPrOpened(String url) => _t(
+    'اتفتح PR لإضافة المشرف: $url\nادمجه، وبعدها أضف سر CLAUDE_CODE_OAUTH_TOKEN في إعدادات الريبو.',
+    'PR opened to add the supervisor: $url\nMerge it, then add the CLAUDE_CODE_OAUTH_TOKEN secret in the repo settings.',
+  );
   String get supervisorHelp => _t(
-      '1) ثبّت تطبيق Claude على GitHub لهذا الريبو: github.com/apps/claude\n'
-      '2) اعمل توكن من اشتراكك بالأمر: claude setup-token (من Codespaces في المتصفح لو معندكش كمبيوتر)\n'
-      '3) ضيفه كسر باسم CLAUDE_CODE_OAUTH_TOKEN في Settings > Secrets and variables > Actions للريبو\n'
-      '4) اضغط الزر تحت لتثبيت ملف التشغيل (بيفتح PR تدمجه)\n'
-      '5) في المحادثة اضغط "مراجعة Claude" على أي PR',
-      '1) Install the Claude GitHub App on this repo: github.com/apps/claude\n'
-      '2) Create a token from your subscription: claude setup-token (use a Codespace in the browser if you have no computer)\n'
-      '3) Add it as the secret CLAUDE_CODE_OAUTH_TOKEN in Settings > Secrets and variables > Actions of the repo\n'
-      '4) Tap the button below to add the workflow file (opens a PR to merge)\n'
-      '5) In the chat tap "Ask Claude" on any PR');
+    '1) ثبّت تطبيق Claude على GitHub لهذا الريبو: github.com/apps/claude\n'
+        '2) اعمل توكن من اشتراكك بالأمر: claude setup-token (من Codespaces في المتصفح لو معندكش كمبيوتر)\n'
+        '3) ضيفه كسر باسم CLAUDE_CODE_OAUTH_TOKEN في Settings > Secrets and variables > Actions للريبو\n'
+        '4) اضغط الزر تحت لتثبيت ملف التشغيل (بيفتح PR تدمجه)\n'
+        '5) في المحادثة اضغط "مراجعة Claude" على أي PR',
+    '1) Install the Claude GitHub App on this repo: github.com/apps/claude\n'
+        '2) Create a token from your subscription: claude setup-token (use a Codespace in the browser if you have no computer)\n'
+        '3) Add it as the secret CLAUDE_CODE_OAUTH_TOKEN in Settings > Secrets and variables > Actions of the repo\n'
+        '4) Tap the button below to add the workflow file (opens a PR to merge)\n'
+        '5) In the chat tap "Ask Claude" on any PR',
+  );
   String get autoMerge => _t('دمج تلقائي', 'Auto-merge');
   String get autoMergeHelp => _t(
     'يدمج التطبيق الـ PR وحده بعد نجاح الـ CI وموافقة القائد (والمراجع لو مفعّل). أي فشل يوقفه ويسألك.',
@@ -370,8 +400,12 @@ class S {
     '⚠️ Daily quota for "$id" is almost used up (about $left requests left; a normal task needs about 9). '
         'The task may stop halfway: use another model or wait until tomorrow.',
   );
-  String get cloudAgent => _t('تشغيل في السحابة (Actions)', 'Run in the cloud (Actions)');
-  String get cloudTaskHint => _t('اكتب المهمة اللي هتتنفذ على GitHub Actions', 'Describe the task to run on GitHub Actions');
+  String get cloudAgent =>
+      _t('تشغيل في السحابة (Actions)', 'Run in the cloud (Actions)');
+  String get cloudTaskHint => _t(
+    'اكتب المهمة اللي هتتنفذ على GitHub Actions',
+    'Describe the task to run on GitHub Actions',
+  );
   String get cloudNoModel => _t(
     'مفيش موديل جاهز بمفتاح. اختار موديل ومفتاحه من الإعدادات الأول.',
     'No model with a key is ready. Pick a model and add its key in Settings first.',
@@ -389,21 +423,32 @@ class S {
     '❌ The cloud agent pushed no changes (result: $conclusion). Log: $url',
   );
   String cloudDone(int pr, bool? built, String url) => _t(
-    '✅ فتحت PR #$pr من الوكيل السحابي. البناء: ${built == true ? 'نجح' : built == false ? 'فشل' : 'لم يتم التحقق'}. التشغيل: $url',
-    '✅ Opened PR #$pr from the cloud agent. Build: ${built == true ? 'passed' : built == false ? 'FAILED' : 'not verified'}. Run: $url',
+    '✅ فتحت PR #$pr من الوكيل السحابي. البناء: ${built == true
+        ? 'نجح'
+        : built == false
+        ? 'فشل'
+        : 'لم يتم التحقق'}. التشغيل: $url',
+    '✅ Opened PR #$pr from the cloud agent. Build: ${built == true
+        ? 'passed'
+        : built == false
+        ? 'FAILED'
+        : 'not verified'}. Run: $url',
   );
-  String cloudError(String m) => _t('❌ خطأ في الوكيل السحابي: $m', '❌ Cloud agent error: $m');
+  String cloudError(String m) =>
+      _t('❌ خطأ في الوكيل السحابي: $m', '❌ Cloud agent error: $m');
   String mergeNoPr(String? branch) => _t(
     'مفيش PR مفتوح${branch == null ? '' : ' للفرع $branch'} أدمجه. قولي "افتح PR" الأول وبعدها قول ادمج.',
     'There is no open PR${branch == null ? '' : ' for branch $branch'} to merge. Ask me to open the PR first, then say merge.',
   );
-  String mergeAlready(int n) => _t('PR #$n اندمج قبل كده.', 'PR #$n is already merged.');
+  String mergeAlready(int n) =>
+      _t('PR #$n اندمج قبل كده.', 'PR #$n is already merged.');
   String mergeCiPending(int n) => _t(
     'PR #$n لسه الـ CI شغال عليه. استنى لحد ما يخلص وقول ادمج تاني.',
     'CI is still running on PR #$n. Wait for it to finish, then say merge again.',
   );
   String mergeDone(int n) => _t('✅ دمجت PR #$n.', '✅ Merged PR #$n.');
-  String mergeRefused(String why) => _t('⛔ ما دمجتش: $why', '⛔ Not merged: $why');
+  String mergeRefused(String why) =>
+      _t('⛔ ما دمجتش: $why', '⛔ Not merged: $why');
   String get leaderBadge => _t('قائد+عامل', 'leader+worker');
   String get routing => _t('القائد والراوتر', 'Leader & router');
   String get smartRouting => _t('الراوتر الذكي', 'Smart router');
@@ -425,6 +470,27 @@ class S {
     'حد الطلبات اليومي (0 = غير معروف)',
     'Daily request limit (0 = unknown)',
   );
+  String get interruptedTitle =>
+      _t('المهمة الأخيرة وقفت في النص', 'The last task stopped midway');
+  String get interruptedBody => _t(
+    'التطبيق اتقفل أو النت قطع قبل ما تخلص. الفرع والـ PR متحفوظين، تقدر تكمّل من آخر خطوة.',
+    'The app closed or the connection dropped. The branch and PR are saved; you can continue from the last step.',
+  );
+  String get resumeTask => _t('كمّل المهمة', 'Resume task');
+  String get qualityTitle => _t('جودة المهام', 'Task quality');
+  String get qualityEmpty => _t(
+    'لسه مفيش مهام اتسجلت. هتظهر هنا بعد أول مهمة فيها تقرير.',
+    'No tasks recorded yet. They appear after the first task with a report.',
+  );
+  String qualityTasks(int n) => _t('آخر $n مهمة', 'Last $n tasks');
+  String qualityGreen(int pct) =>
+      _t('🟢 نجحت ببناء حقيقي: $pct%', '🟢 Passed a real build: $pct%');
+  String qualityMix(int y, int r) => _t(
+    '🟡 غير مؤكدة: $y   🔴 خطر عالي: $r',
+    '🟡 Unproven: $y   🔴 High risk: $r',
+  );
+  String qualityRequests(String avg) =>
+      _t('متوسط الطلبات للمهمة: $avg', 'Average requests per task: $avg');
   String usedToday(int n) => _t('استُخدم اليوم: $n', 'Used today: $n');
   String get addModel =>
       _t('أضف موديل تاني على نفس المفتاح', 'Add another model on this key');

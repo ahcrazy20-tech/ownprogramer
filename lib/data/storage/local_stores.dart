@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/chat.dart';
@@ -31,6 +33,28 @@ class ChatStore {
   ChatStore(this._p);
   final SharedPreferences _p;
   static String _k(String repo) => 'chat_$repo';
+  static String _sk(String repo) => 'chat_session_$repo';
+
+  /// The working branch and open PR of a chat, so a resumed task keeps
+  /// committing to the same branch after the app was closed.
+  ({String? branch, int? pr}) loadSession(String repo) {
+    final s = _p.getString(_sk(repo));
+    if (s == null) return (branch: null, pr: null);
+    try {
+      final j = jsonDecode(s) as Map;
+      return (
+        branch: j['b'] is String ? j['b'] as String : null,
+        pr: j['p'] is int ? j['p'] as int : null,
+      );
+    } catch (_) {
+      return (branch: null, pr: null);
+    }
+  }
+
+  Future<void> saveSession(String repo, String? branch, int? pr) {
+    if (branch == null && pr == null) return _p.remove(_sk(repo));
+    return _p.setString(_sk(repo), jsonEncode({'b': branch, 'p': pr}));
+  }
 
   List<ChatMessage> load(String repo) {
     final s = _p.getString(_k(repo));
@@ -67,7 +91,10 @@ class ChatStore {
     return _p.setString(_k(repo), ChatMessage.encodeList(trimmed));
   }
 
-  Future<void> clear(String repo) => _p.remove(_k(repo));
+  Future<void> clear(String repo) async {
+    await _p.remove(_k(repo));
+    await _p.remove(_sk(repo));
+  }
 }
 
 /// Token counters per model and per chat, plus an optional per-chat budget.
