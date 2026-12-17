@@ -9,6 +9,7 @@ import '../../data/github/github_service.dart';
 import '../../app/settings.dart';
 import '../../core/errors.dart';
 import '../../data/storage/router_store.dart';
+import '../../data/storage/task_stats_store.dart';
 import '../../domain/agent/agent_loop.dart';
 import '../../domain/agent/leader.dart';
 import '../../domain/agent/orchestrator.dart';
@@ -765,20 +766,32 @@ class ChatController extends Notifier<ChatState> {
       final branch = _session.workingBranch;
       if (branch == null) return;
       final diff = await gh.diffAgainstDefault(repo, branch);
-      _note(
-        TurnReport.build(
-          arabic: ref.read(settingsProvider).languageCode == 'ar',
-          prNumber: _session.openPrNumber,
-          diffText: diff,
-          verification: _session.verification,
-          failedEdits: Map.of(_session.failedEdits),
-          leaderApproved: outcome.leaderApproved,
-          debugApproved: outcome.debugApproved,
-          baselineBroken: _session.baselineBroken,
-          committedPaths: Set.of(_session.committedPaths),
-          requests: _requestsThisTurn,
-        ),
+      final report = TurnReport.build(
+        arabic: ref.read(settingsProvider).languageCode == 'ar',
+        prNumber: _session.openPrNumber,
+        diffText: diff,
+        verification: _session.verification,
+        failedEdits: Map.of(_session.failedEdits),
+        leaderApproved: outcome.leaderApproved,
+        debugApproved: outcome.debugApproved,
+        baselineBroken: _session.baselineBroken,
+        committedPaths: Set.of(_session.committedPaths),
+        requests: _requestsThisTurn,
       );
+      _note(report);
+      final level = levelOfReport(report);
+      if (level != null) {
+        await ref
+            .read(taskStatsStoreProvider)
+            .add(
+              TaskRecord(
+                repo: repo.fullName,
+                level: level,
+                requests: _requestsThisTurn,
+                at: DateTime.now(),
+              ),
+            );
+      }
     } catch (_) {}
   }
 
