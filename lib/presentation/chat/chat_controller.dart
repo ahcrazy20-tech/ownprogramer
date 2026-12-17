@@ -74,8 +74,14 @@ class ChatController extends Notifier<ChatState> {
       ..clear()
       ..addAll(_sanitize(saved));
     _session.seedFromHistory(_history);
+    final snap = ref.read(chatStoreProvider).loadSession(repo.fullName);
+    _session.workingBranch = snap.branch;
+    _session.openPrNumber = snap.pr;
     return ChatState(
       messages: List.of(_history),
+      branch: snap.branch,
+      prNumber: snap.pr,
+      interrupted: historyInterrupted(_history),
       modelId: ref.read(settingsProvider).smartRouting
           ? 'auto'
           : ref.read(settingsProvider).defaultModelId,
@@ -256,6 +262,7 @@ class ChatController extends Notifier<ChatState> {
     }
     final msg = ChatMessage.user(t, images: images);
     _history.add(msg);
+    unawaited(_saveProgress());
     _session.turn++;
     _requestsThisTurn = 0;
     _session.commitsThisTurn = 0;
@@ -273,13 +280,23 @@ class ChatController extends Notifier<ChatState> {
   /// Re-runs the last turn after an error (e.g. after switching model).
   Future<void> retry() async {
     if (state.running) return;
-    state = state.copyWith(error: null, notice: null, limitReached: false);
+    state = state.copyWith(
+      error: null,
+      notice: null,
+      limitReached: false,
+      interrupted: false,
+    );
     await _runTurn();
   }
 
   Future<void> _runTurn() async {
     _cancelled = false;
-    state = state.copyWith(running: true, streaming: '', error: null);
+    state = state.copyWith(
+      running: true,
+      streaming: '',
+      error: null,
+      interrupted: false,
+    );
     final settings = ref.read(settingsProvider);
     final store = ref.read(secureStoreProvider);
     final router = ref.read(routerStoreProvider);
@@ -543,7 +560,7 @@ class ChatController extends Notifier<ChatState> {
         branch: _session.workingBranch,
         prNumber: _session.openPrNumber,
       );
-      await ref.read(chatStoreProvider).save(repo.fullName, _history);
+      await _saveProgress();
     }
   }
 
@@ -921,6 +938,18 @@ class ChatController extends Notifier<ChatState> {
     });
   }
 
+  /// Saves the chat and its branch/PR after every message, so a task that is
+  /// cut off (app closed, crash, no connection) can be resumed.
+  Future<void> _saveProgress() async {
+    final store = ref.read(chatStoreProvider);
+    await store.save(repo.fullName, _history);
+    await store.saveSession(
+      repo.fullName,
+      _session.workingBranch,
+      _session.openPrNumber,
+    );
+  }
+
   void _onEvent(AgentEvent e, RouterStore router, TaskTier tier) {
     switch (e) {
       case AgentTextDelta(:final text):
@@ -945,6 +974,7 @@ class ChatController extends Notifier<ChatState> {
           branch: _session.workingBranch,
           prNumber: _session.openPrNumber,
         );
+        unawaited(_saveProgress());
       case AgentToolStarted(:final call):
         state = state.copyWith(currentTool: call);
       case AgentUsageEvent(:final usage, :final providerId):

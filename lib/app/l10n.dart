@@ -470,6 +470,13 @@ class S {
     'حد الطلبات اليومي (0 = غير معروف)',
     'Daily request limit (0 = unknown)',
   );
+  String get interruptedTitle =>
+      _t('المهمة الأخيرة وقفت في النص', 'The last task stopped midway');
+  String get interruptedBody => _t(
+    'التطبيق اتقفل أو النت قطع قبل ما تخلص. الفرع والـ PR متحفوظين، تقدر تكمّل من آخر خطوة.',
+    'The app closed or the connection dropped. The branch and PR are saved; you can continue from the last step.',
+  );
+  String get resumeTask => _t('كمّل المهمة', 'Resume task');
   String get qualityTitle => _t('جودة المهام', 'Task quality');
   String get qualityEmpty => _t(
     'لسه مفيش مهام اتسجلت. هتظهر هنا بعد أول مهمة فيها تقرير.',

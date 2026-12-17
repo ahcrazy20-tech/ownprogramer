@@ -33,6 +33,7 @@ class ChatState {
     this.prNumber,
     this.queue = const [],
     this.claudeAsked = const {},
+    this.interrupted = false,
   });
   final List<ChatMessage> messages;
   final String streaming;
@@ -57,6 +58,10 @@ class ChatState {
   /// PR numbers already sent to Claude for review in this chat.
   final Set<int> claudeAsked;
 
+  /// The saved chat ended in the middle of a task (app closed, crash, lost
+  /// connection): the user can resume it from where it stopped.
+  final bool interrupted;
+
   ChatState copyWith({
     List<ChatMessage>? messages,
     String? streaming,
@@ -72,6 +77,7 @@ class ChatState {
     int? prNumber,
     List<String>? queue,
     Set<int>? claudeAsked,
+    bool? interrupted,
   }) => ChatState(
     messages: messages ?? this.messages,
     streaming: streaming ?? this.streaming,
@@ -91,7 +97,20 @@ class ChatState {
     prNumber: prNumber ?? this.prNumber,
     queue: queue ?? this.queue,
     claudeAsked: claudeAsked ?? this.claudeAsked,
+    interrupted: interrupted ?? this.interrupted,
   );
 }
 
 const Object _keep = Object();
+
+/// True when [history] stops in the middle of a task: the last real message
+/// is the user's request or a tool result, so the model never gave its final
+/// answer. Trailing notes (reports, info lines) are ignored.
+bool historyInterrupted(List<ChatMessage> history) {
+  for (var i = history.length - 1; i >= 0; i--) {
+    final m = history[i];
+    if (m.role == ChatRole.note) continue;
+    return m.role == ChatRole.user || m.role == ChatRole.tool;
+  }
+  return false;
+}
