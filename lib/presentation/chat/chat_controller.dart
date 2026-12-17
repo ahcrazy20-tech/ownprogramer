@@ -499,6 +499,7 @@ class ChatController extends Notifier<ChatState> {
       );
       usedWorkerId = loop.lastProviderId;
       ok = true;
+      String? bigDiffReason;
       if (_session.commitsThisTurn > 0) {
         _mergeBlock =
             outcome.leaderApproved == false || outcome.debugApproved == false
@@ -506,7 +507,7 @@ class ChatController extends Notifier<ChatState> {
             : null;
       }
       if (_session.commitsThisTurn > 0 && !_cancelled) {
-        await _postReport(gh, outcome);
+        bigDiffReason = await _postReport(gh, outcome);
       }
       if (settings.autoMerge &&
           !_cancelled &&
@@ -522,7 +523,7 @@ class ChatController extends Notifier<ChatState> {
             ? 'the safety guard flagged a sensitive edit (unread files, large rewrite, workflows or deletes)'
             : (!outcome.allApproved && leader != null)
             ? 'the leader or debug reviewer did not approve'
-            : null;
+            : bigDiffReason;
         if (why != null) await askClaude(why);
       }
       unawaited(_notifyIfBackground());
@@ -778,10 +779,11 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
-  Future<void> _postReport(GitHubService gh, TurnOutcome outcome) async {
+  /// Posts the app's report; returns why the PR counts as large (or null).
+  Future<String?> _postReport(GitHubService gh, TurnOutcome outcome) async {
     try {
       final branch = _session.workingBranch;
-      if (branch == null) return;
+      if (branch == null) return null;
       final diff = await gh.diffAgainstDefault(repo, branch);
       final report = TurnReport.build(
         arabic: ref.read(settingsProvider).languageCode == 'ar',
@@ -809,7 +811,10 @@ class ChatController extends Notifier<ChatState> {
               ),
             );
       }
-    } catch (_) {}
+      return largeDiffReason(diff);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Requests the worker made in the current turn (for the report/budget).

@@ -111,12 +111,12 @@ class S {
   );
   String get claudeSupervisor => _t('مشرف Claude', 'Claude supervisor');
   String get claudeAutoReview => _t(
-    'مراجعة Claude تلقائية للمشبوه فقط',
-    'Auto-ask Claude only for risky PRs',
+    'مراجعة Claude تلقائية للمشبوه والكبير فقط',
+    'Auto-ask Claude only for risky or large PRs',
   );
   String get claudeAutoReviewHelp => _t(
-    'يطلب المراجعة لوحده لما الحارس يحذّر أو القائد يرفض أو الـ CI يفشل. الباقي بزر يدوي. كل مراجعة تستهلك من اشتراكك.',
-    'Asks by itself when the guard warns, the leader rejects or CI fails. Everything else uses the button. Each review uses your subscription.',
+    'يطلب المراجعة لوحده لما الحارس يحذّر أو القائد يرفض أو الـ CI يفشل أو الـ PR كبير (8 ملفات أو 400 سطر). الباقي بزر يدوي. كل مراجعة تستهلك من اشتراكك.',
+    'Asks by itself when the guard warns, the leader rejects, CI fails or the PR is large (8 files or 400 lines). Everything else uses the button. Each review uses your subscription.',
   );
   String get attachTrace => _t(
     'إضافة أثر التشغيل لوصف الـ PR',
