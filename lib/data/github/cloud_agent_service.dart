@@ -4,6 +4,7 @@ import 'package:pinenacl/x25519.dart';
 
 import '../../core/errors.dart';
 import '../../domain/cloud/cloud_agent.dart';
+import '../../domain/cloud/scheduled_task.dart';
 import '../../domain/entities.dart';
 import 'github_service.dart';
 
@@ -67,6 +68,35 @@ class CloudAgentService {
       head: branch,
     );
     return pr;
+  }
+
+  /// Opens a PR adding a scheduled-task workflow (it only runs once merged
+  /// into the default branch).
+  Future<PullRequestInfo> installSchedule(
+    RepoRef repo,
+    ScheduledTask t, {
+    required String model,
+    required String baseUrl,
+    required String buildCmd,
+  }) async {
+    var branch = 'ai/schedule-${DateTime.now().millisecondsSinceEpoch % 100000}';
+    while (await gh.branchExists(repo, branch)) {
+      branch = '$branch-x';
+    }
+    await gh.createBranch(repo, branch);
+    await gh.commitFiles(repo, branch, [
+      FileWrite(
+        t.path,
+        t.workflowYaml(model: model, baseUrl: baseUrl, buildCmd: buildCmd),
+      ),
+    ], 'Add RepoPilot scheduled task');
+    return gh.openPullRequest(
+      repo,
+      title: 'Schedule: ${t.task.length > 60 ? t.task.substring(0, 60) : t.task}',
+      body: 'Runs the RepoPilot cloud agent ${t.describe(arabic: false)} and opens a PR with the result.\n\n'
+          '**Task:** ${t.task}\n\nMerge to activate; delete the workflow file to stop it.',
+      head: branch,
+    );
   }
 
   /// Uploads the model key as the repo secret (sealed with the repo key).

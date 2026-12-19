@@ -6,11 +6,17 @@ import '../../app/l10n.dart';
 import '../../app/providers.dart';
 import '../../core/errors.dart';
 import '../../domain/entities.dart';
+import '../../domain/issue_task.dart';
 import '../common/code_view.dart';
 
 final prsProvider = FutureProvider.autoDispose
     .family<List<PullRequestInfo>, RepoRef>(
       (ref, repo) => requireGitHub(ref).listPullRequests(repo),
+    );
+
+final issuesProvider = FutureProvider.autoDispose
+    .family<List<IssueInfo>, RepoRef>(
+      (ref, repo) => requireGitHub(ref).listIssues(repo),
     );
 
 final runsProvider = FutureProvider.autoDispose
@@ -39,7 +45,7 @@ class PrsActionsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = S.of(context);
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text(s.prsActions, style: const TextStyle(fontSize: 16)),
@@ -47,13 +53,15 @@ class PrsActionsScreen extends ConsumerWidget {
             tabs: [
               Tab(text: s.pullRequests),
               Tab(text: s.actions),
+              Tab(text: s.issues),
             ],
           ),
         ),
         body: TabBarView(
           children: [
-            _PrList(repo: repo),
+            _PrList(repo: repo, onAskAi: onAskAi),
             _RunList(repo: repo, onAskAi: onAskAi),
+            _IssueList(repo: repo, onAskAi: onAskAi),
           ],
         ),
       ),
@@ -100,8 +108,9 @@ const _purple = Color(0xFFA371F7);
 const _amber = Color(0xFFD29922);
 
 class _PrList extends ConsumerWidget {
-  const _PrList({required this.repo});
+  const _PrList({required this.repo, required this.onAskAi});
   final RepoInfo repo;
+  final void Function(String) onAskAi;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -175,10 +184,73 @@ class _PrList extends ConsumerWidget {
                       ),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) =>
-                              PrDetailScreen(repo: repo.ref, number: pr.number),
+                          builder: (_) => PrDetailScreen(
+                            repo: repo.ref,
+                            number: pr.number,
+                            onAskAi: onAskAi,
+                          ),
                         ),
                       ),
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class _IssueList extends ConsumerWidget {
+  const _IssueList({required this.repo, required this.onAskAi});
+  final RepoInfo repo;
+  final void Function(String) onAskAi;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = S.of(context);
+    final issues = ref.watch(issuesProvider(repo.ref));
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref.invalidate(issuesProvider(repo.ref));
+        await ref.read(issuesProvider(repo.ref).future);
+      },
+      child: issues.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => ListView(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(s.error('$e')),
+            ),
+          ],
+        ),
+        data: (list) => list.isEmpty
+            ? ListView(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(40),
+                    child: Center(child: Text(s.noIssues)),
+                  ),
+                ],
+              )
+            : ListView(
+                children: [
+                  for (final i in list)
+                    ListTile(
+                      title: Text(
+                        '#${i.number} ${i.title}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: i.labels.isEmpty
+                          ? null
+                          : Text(i.labels.join(' · ')),
+                      trailing: FilledButton.tonal(
+                        onPressed: () => onAskAi(
+                          issueTaskPrompt(i, arabic: s.isAr),
+                        ),
+                        child: Text(s.solveWithAi),
+                      ),
+                      onLongPress: () => _open(i.url),
                     ),
                 ],
               ),
@@ -229,9 +301,15 @@ final _prDetailProvider = FutureProvider.autoDispose
     });
 
 class PrDetailScreen extends ConsumerStatefulWidget {
-  const PrDetailScreen({super.key, required this.repo, required this.number});
+  const PrDetailScreen({
+    super.key,
+    required this.repo,
+    required this.number,
+    this.onAskAi,
+  });
   final RepoRef repo;
   final int number;
+  final void Function(String)? onAskAi;
   @override
   ConsumerState<PrDetailScreen> createState() => _PrDetailScreenState();
 }
@@ -337,6 +415,79 @@ class _PrDetailScreenState extends ConsumerState<PrDetailScreen> {
                                     pr.number,
                                   ),
                                 );
+                              }
+                            },
+                    ),
+                  if (pr.isOpen)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.android),
+                      label: Text(s.testBuild),
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              try {
+                                final p = await gh.apkPreview(
+                                  widget.repo,
+                                  pr.headSha,
+                                );
+                                if (p == null) {
+                                  messenger.showSnackBar(
+                                    SnackBar(content: Text(s.noTestBuild)),
+                                  );
+                                } else {
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        '${p.artifactName} (${p.sizeLabel})',
+                                      ),
+                                    ),
+                                  );
+                                  await _open(p.runUrl);
+                                }
+                              } on AppException catch (e) {
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text(s.error(e.message))),
+                                );
+                              }
+                            },
+                    ),
+                  if (pr.isOpen && widget.onAskAi != null)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.rate_review_outlined),
+                      label: Text(s.applyReview),
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              final nav = Navigator.of(context);
+                              setState(() => _busy = true);
+                              try {
+                                final notes = await gh.listReviewNotes(
+                                  widget.repo,
+                                  pr.number,
+                                );
+                                if (notes.isEmpty) {
+                                  messenger.showSnackBar(
+                                    SnackBar(content: Text(s.noReviewComments)),
+                                  );
+                                  return;
+                                }
+                                nav.pop();
+                                widget.onAskAi!(
+                                  reviewTaskPrompt(
+                                    pr.number,
+                                    pr.headRef,
+                                    notes,
+                                    arabic: s.isAr,
+                                  ),
+                                );
+                              } on AppException catch (e) {
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text(s.error(e.message))),
+                                );
+                              } finally {
+                                if (mounted) setState(() => _busy = false);
                               }
                             },
                     ),
