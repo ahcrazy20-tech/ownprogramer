@@ -8,6 +8,9 @@ import '../agent/approval.dart';
 import '../chat.dart';
 import '../entities.dart';
 import '../platform_scope.dart';
+import '../repomap/code_nav.dart';
+import '../test_first.dart';
+import '../repomap/repo_map.dart';
 import '../pr_claims.dart';
 import '../supervisor/supervisor.dart';
 import 'edit_guards.dart';
@@ -111,9 +114,17 @@ class SessionState {
   /// Times the build gate refused a PR because CI failed on the branch.
   int gateFailures = 0;
 
+  /// Bug fix in a repo with tests: the PR needs a test file in its commits.
+  bool requireTest = false;
+  bool testGateShown = false;
+
   /// Require CI to pass before open_pull_request.
   bool testFirst = false;
   bool ciHintGiven = false;
+
+  /// Source texts for find_references / go_to_definition, per ref.
+  Map<String, String>? sourceCache;
+  String? sourceCacheRef;
 
   /// Keys of files already read in this turn, cleared on every commit.
   final Set<String> readThisTurn = {};
@@ -206,6 +217,10 @@ class ToolExecutor {
           return await _readFile(call.args);
         case ToolNames.searchCode:
           return await _search(call.args);
+        case ToolNames.findReferences:
+          return await _navigate(call.args, references: true);
+        case ToolNames.goToDefinition:
+          return await _navigate(call.args, references: false);
         case ToolNames.createOrUpdateFiles:
           return await _writeFiles(call.args, approve);
         case ToolNames.editFile:
@@ -367,6 +382,59 @@ class ToolExecutor {
     r'\.(png|jpe?g|gif|webp|ico|pdf|zip|jar|apk|aab|keystore|jks|ttf|otf|woff2?|mp[34]|lock)$',
     caseSensitive: false,
   ).hasMatch(p);
+
+  // ------------------------------------------------------------- navigation
+
+  /// Source texts of the repo (for symbol navigation), read once per ref.
+  Future<Map<String, String>> _sourceTexts() async {
+    final key = _ref;
+    final cached = state.sourceCache;
+    if (cached != null && state.sourceCacheRef == key) return cached;
+    final tree = await github.getTree(repo, ref: key);
+    final files = tree
+        .where((e) => RepoMap.isSource(e, includeTests: true))
+        .take(150);
+    final out = <String, String>{};
+    for (final f in files) {
+      final c = await github
+          .readFileOrNull(repo, f.path, ref: key, maxChars: 80000)
+          .catchError((_) => null);
+      if (c != null) out[f.path] = c.text;
+    }
+    state.sourceCache = out;
+    state.sourceCacheRef = key;
+    return out;
+  }
+
+  Future<ToolResult> _navigate(
+    Map<String, dynamic> a, {
+    required bool references,
+  }) async {
+    final sym = _reqStr(a, 'symbol').trim();
+    if (!CodeNav.isIdentifier(sym)) {
+      throw _BadArgs('"symbol" must be a single identifier like "AgentLoop".');
+    }
+    final texts = await _sourceTexts();
+    // Files written in this task shadow the repo copy.
+    final all = {...texts, ...state.writtenTexts};
+    final defs = CodeNav.definitions(sym, all);
+    if (!references) {
+      return ToolResult(
+        defs.isEmpty
+            ? 'No declaration of "$sym" found in ${all.length} source files. '
+                  'Try search_code.'
+            : defs.join('\n'),
+      );
+    }
+    final refs = CodeNav.references(sym, all);
+    if (defs.isEmpty && refs.isEmpty) {
+      return ToolResult('No uses of "$sym" in ${all.length} source files.');
+    }
+    return ToolResult(
+      'Declared at:\n${defs.isEmpty ? '(not found)' : defs.join('\n')}\n\n'
+      'Used at (${refs.length}):\n${refs.isEmpty ? '(none)' : refs.join('\n')}',
+    );
+  }
 
   // ------------------------------------------------------------------- write
 
@@ -881,6 +949,12 @@ class ToolExecutor {
         'describes what was actually committed, then call open_pull_request again.',
         isError: true,
       );
+    }
+    if (state.requireTest &&
+        !state.testGateShown &&
+        !touchesTests(state.committedPaths)) {
+      state.testGateShown = true;
+      return const ToolResult(testFirstMessage, isError: true);
     }
     final gate = await _buildGate(branch);
     if (gate != null) return gate;

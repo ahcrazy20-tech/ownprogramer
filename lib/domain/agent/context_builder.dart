@@ -60,6 +60,7 @@ class ContextBuilder {
     String leaderPlan = '',
     String repoMap = '',
     bool testFirst = false,
+    bool bugFixTest = false,
     PlatformScope platformScope = PlatformScope.any,
     List<String> facts = const [],
   }) {
@@ -95,7 +96,8 @@ Rules:
 - Read only the files you need and never read the same file twice in one turn; use start_line/end_line for big files. You cannot see the whole repo, only the tree below.
 - After pushing changes that affect CI, you may run a workflow and check it with get_run_status (use wait_seconds). If it fails, read get_run_logs, fix, and retry. Stop after 3 failed attempts and report.
 - You have at most $maxToolCalls tool calls per user message. Be efficient.
-${testFirst ? '- TEST FIRST: add or update automated tests for your change. Before open_pull_request, call check_branch_ci (use wait_seconds) and only open the PR when CI passes; if it fails, read the logs, fix, and re-check (max 3 attempts).\n' : ''}$scopeRule- Stay in scope: edit only files the task needs. Unrelated edits need extra user confirmation.
+${testFirst ? '- TEST FIRST: add or update automated tests for your change. Before open_pull_request, call check_branch_ci (use wait_seconds) and only open the PR when CI passes; if it fails, read the logs, fix, and re-check (max 3 attempts).\n' : ''}${bugFixTest ? '- BUG FIX = TEST FIRST: this repo has tests. First write or update a test that reproduces the bug (it fails on the current code), then fix the code so it passes. open_pull_request is refused once if no test file is part of your commits.\n' : ''}$scopeRule- Before renaming, removing or changing the signature of any function/class/field, call find_references on it and update every user in the same commit; use go_to_definition to find where something is declared.
+- Stay in scope: edit only files the task needs. Unrelated edits need extra user confirmation.
 - When done, summarise what changed in 2-4 lines and give the PR number.
 
 ${leaderPlan.trim().isEmpty ? '' : 'LEAD ENGINEER PLAN (follow it unless it conflicts with the rules; the lead will review your diff):\n${leaderPlan.trim()}\n'}

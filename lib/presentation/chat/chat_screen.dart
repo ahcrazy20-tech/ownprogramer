@@ -1069,6 +1069,9 @@ class ToolCard extends StatelessWidget {
         return '${a['path'] ?? '/'}';
       case ToolNames.searchCode:
         return '${a['query'] ?? ''}';
+      case ToolNames.findReferences:
+      case ToolNames.goToDefinition:
+        return '${a['symbol'] ?? ''}';
       case ToolNames.createBranch:
         return '${a['name'] ?? ''}';
       case ToolNames.openPullRequest:
