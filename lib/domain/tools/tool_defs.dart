@@ -16,6 +16,8 @@ class ToolNames {
   static const listFiles = 'list_files';
   static const readFile = 'read_file';
   static const searchCode = 'search_code';
+  static const findReferences = 'find_references';
+  static const goToDefinition = 'go_to_definition';
   static const createOrUpdateFiles = 'create_or_update_files';
   static const editFile = 'edit_file';
   static const deleteFile = 'delete_file';
@@ -61,6 +63,19 @@ final List<ToolSpec> workerTools = [
     ToolNames.searchCode,
     'Search code in the repository for a text query.',
     _obj({'query': _str('Text to search for')}, ['query']),
+  ),
+  ToolSpec(
+    ToolNames.findReferences,
+    'List every place a symbol (class, function, field) is used in the repo, '
+    'with file:line. Use it BEFORE renaming, removing or changing the signature '
+    'of anything, to see what else breaks.',
+    _obj({'symbol': _str('Exact identifier, e.g. "AgentLoop"')}, ['symbol']),
+  ),
+  ToolSpec(
+    ToolNames.goToDefinition,
+    'Find where a symbol (class, function, field) is declared, with file:line. '
+    'Cheaper and more exact than search_code for "where is X defined".',
+    _obj({'symbol': _str('Exact identifier')}, ['symbol']),
   ),
   ToolSpec(
     ToolNames.createOrUpdateFiles,

@@ -282,6 +282,8 @@ class S {
     'list_files' => _t('عرض الملفات', 'List files'),
     'read_file' => _t('قراءة ملف', 'Read file'),
     'search_code' => _t('بحث في الكود', 'Search code'),
+    'find_references' => _t('أماكن الاستخدام', 'Find references'),
+    'go_to_definition' => _t('مكان التعريف', 'Go to definition'),
     'create_or_update_files' => _t('كتابة ملفات', 'Write files'),
     'edit_file' => _t('تعديل ملف', 'Edit file'),
     'delete_file' => _t('حذف ملف', 'Delete file'),

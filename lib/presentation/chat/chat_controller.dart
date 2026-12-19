@@ -11,6 +11,7 @@ import '../../core/errors.dart';
 import '../../data/storage/router_store.dart';
 import '../../data/storage/task_stats_store.dart';
 import '../../domain/agent/agent_loop.dart';
+import '../../domain/test_first.dart';
 import '../../domain/agent/leader.dart';
 import '../../domain/agent/orchestrator.dart';
 import '../../domain/model_config.dart';
@@ -463,6 +464,9 @@ class ChatController extends Notifier<ChatState> {
           _session.allowDependencyChange = intentAllowsDependencyChange(
             lastUser.text,
           );
+          _session.requireTest =
+              isBugFixRequest(lastUser.text) && treeHasTests(_tree ?? '');
+          _session.testGateShown = false;
           _session.allowLargeChange =
               intentAllowsLargeChange(lastUser.text) ||
               RegExp(r'SIZE:\s*big', caseSensitive: false).hasMatch(plan);
@@ -478,6 +482,7 @@ class ChatController extends Notifier<ChatState> {
                 ? plan.substring(0, 1200)
                 : plan,
             repoMap: small ? '' : (_repoMap ?? ''),
+            bugFixTest: _session.requireTest,
             testFirst: settings.testFirst,
             platformScope: _session.platformScope,
             facts: [

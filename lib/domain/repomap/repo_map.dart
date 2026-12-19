@@ -72,10 +72,13 @@ class RepoMap {
     'class',
   };
 
-  static bool isSource(TreeEntry e) {
+  static const _testDirs = {'test', 'tests', '__tests__'};
+
+  static bool isSource(TreeEntry e, {bool includeTests = false}) {
     if (e.isDir) return false;
     final parts = e.path.split('/');
-    if (parts.sublist(0, parts.length - 1).any(_ignored.contains)) return false;
+    final dirs = parts.sublist(0, parts.length - 1);
+    if (dirs.any((d) => _ignored.contains(d) && !(includeTests && _testDirs.contains(d)))) return false;
     final dot = e.name.lastIndexOf('.');
     if (dot < 0) return false;
     return sourceExts.contains(e.name.substring(dot + 1).toLowerCase()) &&
