@@ -67,6 +67,13 @@ class AgentLimitReached extends AgentEvent {
   final int limit;
 }
 
+/// The turn ended without a usable answer and could not be recovered
+/// ([reason] null = the model returned an empty reply). Never a silent stop.
+class AgentStopped extends AgentEvent {
+  const AgentStopped(this.reason);
+  final StopReason? reason;
+}
+
 class AgentBudgetReached extends AgentEvent {
   const AgentBudgetReached();
 }
@@ -106,6 +113,9 @@ class AgentLoop {
   /// How often a plan-without-action answer is pushed back to the worker.
   static const maxNudges = 2;
 
+  /// Cut-off, malformed or empty replies are retried this often per turn.
+  static const maxRecoveries = 2;
+
   static final _promise = RegExp(
     r"خط[ةت]|هبدأ|هنبدأ|هبدا|هنبدا|نبدأ|سأبدأ|سأقوم|سنبدأ|هقرأ|هقرا|هشوف|حابدأ|لنبدأ|بقراءة|"
     r"i'll|i will|let me|let's|lets |plan:|first,|step 1",
@@ -138,6 +148,7 @@ class AgentLoop {
     var providerIdx = 0;
     var networkRetries = 0;
     var nudges = 0;
+    var recoveries = 0;
     var shrink = 0; // how hard the request is squeezed after a 413
     final toolsChars = tools.fold<int>(
       0,
@@ -152,6 +163,7 @@ class AgentLoop {
       }
       final text = StringBuffer();
       final calls = <ToolCall>[];
+      StopReason? stop;
       onEvent(AgentRequestStarted(providers[providerIdx].id));
       try {
         final system = systemPrompt();
@@ -183,6 +195,8 @@ class AgentLoop {
             onEvent(AgentTextDelta(chunk.text));
           } else if (chunk is ToolCallChunk) {
             calls.add(chunk.call);
+          } else if (chunk is StopChunk) {
+            stop = chunk.reason;
           } else if (chunk is UsageChunk) {
             onEvent(AgentUsageEvent(chunk.usage, providers[providerIdx].id));
           }
@@ -251,6 +265,33 @@ class AgentLoop {
         onEvent(AgentMessageAdded(msg));
       }
       if (calls.isEmpty) {
+        // A cut-off, malformed or empty reply must never end the turn
+        // silently: retry a couple of times, then tell the user why.
+        if (stop == StopReason.blocked) {
+          onEvent(const AgentStopped(StopReason.blocked));
+          return;
+        }
+        if (stop != null || text.toString().trim().isEmpty) {
+          if (recoveries < maxRecoveries) {
+            recoveries++;
+            final fix = ChatMessage.hiddenUser(switch (stop) {
+              StopReason.length =>
+                'Your last reply was cut off by the output limit. Continue exactly '
+                    'where you stopped, in smaller steps (edit_file patches, no long text).',
+              StopReason.malformed =>
+                'Your last tool call was malformed and was not executed. Call the tool '
+                    'again with valid JSON arguments that match its schema.',
+              _ =>
+                'Your last reply was empty. Continue the task: call the next tool, or '
+                    'give the final answer.',
+            });
+            history.add(fix);
+            onEvent(AgentMessageAdded(fix));
+            continue;
+          }
+          onEvent(AgentStopped(stop));
+          return;
+        }
         // The model announced a plan ("I'll start by reading...") but ended
         // its turn without calling a tool: push it to actually do the work.
         if (toolCalls == 0 &&

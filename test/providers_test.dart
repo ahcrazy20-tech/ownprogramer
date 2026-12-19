@@ -253,4 +253,48 @@ void main() {
       throwsA(isA<LlmAuthException>()),
     );
   });
+
+  test('Gemini maps finishReason and block reasons, sets maxOutputTokens', () async {
+    Future<List<LlmChunk>> run(List<Object> events) async {
+      final p = GeminiProvider(
+        apiKey: 'key',
+        model: 'm',
+        label: 'G',
+        id: 'g',
+        dio: dioWith(FakeAdapter((o) => sseBody(events))),
+      );
+      return p
+          .stream(systemPrompt: 's', messages: [ChatMessage.user('x')], tools: const [])
+          .toList();
+    }
+
+    Map<String, dynamic> cand(String reason) => {
+      'candidates': [
+        {
+          'content': {
+            'parts': [
+              {'text': 'a'},
+            ],
+          },
+          'finishReason': reason,
+        },
+      ],
+    };
+
+    expect((await run([cand('MAX_TOKENS')])).whereType<StopChunk>().single.reason,
+        StopReason.length);
+    expect((await run([cand('MALFORMED_FUNCTION_CALL')])).whereType<StopChunk>().single.reason,
+        StopReason.malformed);
+    expect((await run([cand('SAFETY')])).whereType<StopChunk>().single.reason,
+        StopReason.blocked);
+    expect((await run([cand('STOP')])).whereType<StopChunk>(), isEmpty);
+    final blocked = await run([
+      {'promptFeedback': {'blockReason': 'SAFETY'}},
+    ]);
+    expect(blocked.whereType<StopChunk>().single.reason, StopReason.blocked);
+
+    final body = GeminiProvider(apiKey: 'k', model: 'm', label: 'G', id: 'g')
+        .buildBody('s', [ChatMessage.user('x')], const []);
+    expect((body['generationConfig'] as Map)['maxOutputTokens'], GeminiProvider.maxOutputTokens);
+  });
 }

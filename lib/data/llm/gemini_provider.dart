@@ -27,6 +27,9 @@ class GeminiProvider implements LlmProvider {
   @override
   final String id;
 
+  /// Explicit output cap so a long reply is never cut at an unknown default.
+  static const maxOutputTokens = 16384;
+
   static const _base = 'https://generativelanguage.googleapis.com/v1beta';
 
   @visibleForTesting
@@ -105,7 +108,10 @@ class GeminiProvider implements LlmProvider {
                 .toList(),
           },
         ],
-      'generationConfig': {'temperature': 0.2},
+      'generationConfig': {
+        'temperature': 0.2,
+        'maxOutputTokens': maxOutputTokens,
+      },
     };
   }
 
@@ -137,6 +143,7 @@ class GeminiProvider implements LlmProvider {
 
     var n = 0;
     LlmUsage? usage;
+    StopReason? stop;
     await for (final data in sseData(res.data!.stream)) {
       final j = jsonDecode(data);
       if (j is! Map) continue;
@@ -148,8 +155,14 @@ class GeminiProvider implements LlmProvider {
               ((u['thoughtsTokenCount'] as int?) ?? 0),
         );
       }
+      final feedback = j['promptFeedback'];
+      if (feedback is Map && feedback['blockReason'] != null) {
+        stop = StopReason.blocked;
+      }
       final cands = j['candidates'];
       if (cands is! List || cands.isEmpty) continue;
+      final fr = (cands.first as Map)['finishReason'];
+      if (fr is String) stop = stopReasonFromGemini(fr) ?? stop;
       final parts = ((cands.first as Map)['content'] as Map?)?['parts'];
       if (parts is! List) continue;
       for (final p in parts) {
@@ -175,5 +188,19 @@ class GeminiProvider implements LlmProvider {
       }
     }
     if (usage != null) yield UsageChunk(usage);
+    if (stop != null) yield StopChunk(stop);
   }
 }
+
+/// Maps a Gemini `finishReason` to a [StopReason]; null = normal end.
+StopReason? stopReasonFromGemini(String reason) => switch (reason) {
+  'MAX_TOKENS' => StopReason.length,
+  'SAFETY' ||
+  'RECITATION' ||
+  'BLOCKLIST' ||
+  'PROHIBITED_CONTENT' ||
+  'SPII' ||
+  'IMAGE_SAFETY' => StopReason.blocked,
+  'MALFORMED_FUNCTION_CALL' || 'UNEXPECTED_TOOL_CALL' => StopReason.malformed,
+  _ => null,
+};
