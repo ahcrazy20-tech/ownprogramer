@@ -63,3 +63,11 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - Each task with a report is recorded in `TaskStatsStore` (risk level + request count) and shown on the usage screen.
 - `claudeAutoReview` also asks Claude to review large PRs (`largeDiffReason`: 8+ files or 400+ lines).
 - `test/e2e_task_test.dart` runs a scripted model through AgentLoop + ToolExecutor + a fake GitHub; extend it when a real failure is found.
+
+## Code navigation, security, schedules and lessons
+- `find_references` / `go_to_definition` (`lib/domain/repomap/code_nav.dart`) read up to 150 source files once per ref (`SessionState.sourceCache`); files written in the task shadow the repo copy.
+- Test-first: `isBugFixRequest` + `treeHasTests` set `SessionState.requireTest`; `open_pull_request` is refused once if no committed path is a test file (`lib/domain/test_first.dart`).
+- `check_dependencies` scans lockfiles through OSV (`lib/domain/security`, `lib/data/security`); offline never blocks.
+- After an in-app merge `PostMergeWatcher` watches CI of the merge commit; a red default branch posts a warning and exposes the one-tap rollback.
+- Issues tab and "Apply review comments" build prompts in `lib/domain/issue_task.dart`; scheduled tasks (`lib/domain/cloud/scheduled_task.dart`) are daily/weekly only and neutralise `{{ }}` in the task text.
+- Closed-unmerged `ai/` PRs become repo notes once (`lib/domain/pr_lessons.dart`); the PR screen can open the successful run with an APK artifact (`ApkPreview`).

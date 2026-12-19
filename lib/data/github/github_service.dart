@@ -4,7 +4,9 @@ import 'package:dio/dio.dart';
 
 import '../../core/errors.dart';
 import '../../core/log_errors.dart';
+import '../../domain/apk_preview.dart';
 import '../../domain/entities.dart';
+import '../../domain/issue_task.dart';
 import '../../domain/platform_scope.dart';
 
 /// Pending change for [GitHubService.commitFiles]. `content == null` deletes.
@@ -538,6 +540,49 @@ class GitHubService {
     ];
   }
 
+  /// Open issues (pull requests are filtered out).
+  Future<List<IssueInfo>> listIssues(RepoRef repo, {int perPage = 30}) async {
+    final j = await _request(
+      'GET',
+      '${_r(repo)}/issues',
+      query: {'state': 'open', 'per_page': perPage},
+    ) as List;
+    return [
+      for (final e in j)
+        if (e is Map) ?IssueInfo.fromJson(e),
+    ];
+  }
+
+  /// Line comments and review summaries of a PR (empty reviews are skipped).
+  Future<List<ReviewNote>> listReviewNotes(RepoRef repo, int number) async {
+    final line = await _request(
+      'GET',
+      '${_r(repo)}/pulls/$number/comments',
+      query: {'per_page': 50},
+    ) as List;
+    final reviews = await _request(
+      'GET',
+      '${_r(repo)}/pulls/$number/reviews',
+      query: {'per_page': 30},
+    ) as List;
+    String login(Map m) => (m['user'] as Map?)?['login'] as String? ?? '';
+    return [
+      for (final c in line)
+        if (c is Map && (c['body'] as String? ?? '').trim().isNotEmpty)
+          ReviewNote(
+            author: login(c),
+            text: c['body'] as String,
+            path: c['path'] as String?,
+            line: (c['line'] ?? c['original_line']) as int?,
+          ),
+      for (final r in reviews)
+        if (r is Map &&
+            (r['body'] as String? ?? '').trim().isNotEmpty &&
+            r['state'] != 'PENDING')
+          ReviewNote(author: login(r), text: r['body'] as String),
+    ];
+  }
+
   Future<String> createIssue(RepoRef repo, String title, String body) async {
     final j = await _request(
       'POST',
@@ -655,6 +700,23 @@ class GitHubService {
         m['state'] as String,
       );
     }).toList();
+  }
+
+  /// The successful CI run of [headSha] that uploaded an APK artifact (null
+  /// when there is none yet).
+  Future<ApkPreview?> apkPreview(RepoRef repo, String headSha) async {
+    final runs = (await listRuns(repo, perPage: 50)).where(
+      (r) => r.headSha == headSha && r.isCompleted && r.conclusion == 'success',
+    );
+    for (final r in runs) {
+      final j = await _request('GET', '${_r(repo)}/actions/runs/${r.id}/artifacts')
+          as Map;
+      final hit = ApkPreview.pick((j['artifacts'] as List?) ?? const []);
+      if (hit != null) {
+        return ApkPreview(runUrl: r.url, artifactName: hit.$1, sizeBytes: hit.$2);
+      }
+    }
+    return null;
   }
 
   /// Repo public key used to encrypt Actions secrets (needs admin access).

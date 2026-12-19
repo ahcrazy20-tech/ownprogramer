@@ -11,6 +11,7 @@ import '../platform_scope.dart';
 import '../repomap/code_nav.dart';
 import '../test_first.dart';
 import '../repomap/repo_map.dart';
+import '../security/dep_scan.dart';
 import '../pr_claims.dart';
 import '../supervisor/supervisor.dart';
 import 'edit_guards.dart';
@@ -158,7 +159,11 @@ class ToolExecutor {
     this.maxListEntries = 150,
     this.pollInterval = const Duration(seconds: 4),
     this.versionExists,
+    this.vulnScan,
   });
+
+  /// Looks up vulnerabilities (null result = offline).
+  final Future<List<VulnFinding>?> Function(List<Dep> deps)? vulnScan;
 
   /// Checks a dependency version in public registries (null = offline).
   final Future<bool?> Function(DepRef dep)? versionExists;
@@ -221,6 +226,8 @@ class ToolExecutor {
           return await _navigate(call.args, references: true);
         case ToolNames.goToDefinition:
           return await _navigate(call.args, references: false);
+        case ToolNames.checkDependencies:
+          return await _checkDependencies();
         case ToolNames.createOrUpdateFiles:
           return await _writeFiles(call.args, approve);
         case ToolNames.editFile:
@@ -434,6 +441,40 @@ class ToolExecutor {
       'Declared at:\n${defs.isEmpty ? '(not found)' : defs.join('\n')}\n\n'
       'Used at (${refs.length}):\n${refs.isEmpty ? '(none)' : refs.join('\n')}',
     );
+  }
+
+  Future<ToolResult> _checkDependencies() async {
+    final scan = vulnScan;
+    if (scan == null) {
+      return const ToolResult('Dependency scan is not available.', isError: true);
+    }
+    final tree = await github.getTree(repo, ref: _ref);
+    final files = tree
+        .where((e) => !e.isDir && DepScan.isDepFile(e.path) && (e.size ?? 0) < 1500000)
+        .take(12)
+        .toList();
+    if (files.isEmpty) {
+      return const ToolResult('No lockfile or Gradle/requirements file found to scan.');
+    }
+    final deps = <Dep>{};
+    for (final f in files) {
+      final c = await github
+          .readFileOrNull(repo, f.path, ref: _ref, maxChars: 2000000)
+          .catchError((_) => null);
+      if (c != null) deps.addAll(DepScan.parse(f.path, c.text));
+    }
+    if (deps.isEmpty) {
+      return ToolResult('Found ${files.map((f) => f.path).join(', ')} but no pinned versions to check.');
+    }
+    final list = deps.toList();
+    final found = await scan(list);
+    if (found == null) {
+      return const ToolResult(
+        'Could not reach the OSV database (offline?). The dependencies were NOT checked; say so in your report.',
+        isError: true,
+      );
+    }
+    return ToolResult(DepScan.render(found, list.length));
   }
 
   // ------------------------------------------------------------------- write

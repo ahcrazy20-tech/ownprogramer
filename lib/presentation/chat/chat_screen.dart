@@ -11,6 +11,8 @@ import '../../app/l10n.dart';
 import '../../app/settings.dart';
 import '../../core/errors.dart';
 import '../../domain/chat.dart';
+import '../../domain/chat_export.dart';
+import '../../domain/cloud/scheduled_task.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
 import '../common/code_view.dart';
@@ -236,12 +238,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 showSupervisorDialog(context, ref, widget.repo.ref);
               } else if (v == 'cloud') {
                 _askCloudTask(s, ctrl);
+              } else if (v == 'schedule') {
+                _askSchedule(s, ctrl);
+              } else if (v == 'export') {
+                final st = ref.read(chatControllerProvider(_ref));
+                Clipboard.setData(
+                  ClipboardData(
+                    text: exportChatMarkdown(
+                      st.messages,
+                      repo: _ref.fullName,
+                      branch: st.branch,
+                      prNumber: st.prNumber,
+                    ),
+                  ),
+                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(s.chatCopied)));
               }
             },
             itemBuilder: (_) => [
               PopupMenuItem(value: 'notes', child: Text(s.repoNotes)),
               PopupMenuItem(value: 'claude', child: Text(s.claudeSupervisor)),
               PopupMenuItem(value: 'cloud', child: Text(s.cloudAgent)),
+              PopupMenuItem(value: 'schedule', child: Text(s.scheduleTask)),
+              PopupMenuItem(value: 'export', child: Text(s.exportChat)),
               PopupMenuItem(value: 'clear', child: Text(s.clearChat)),
             ],
           ),
@@ -303,6 +324,62 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ),
     );
     if (task != null && task.trim().isNotEmpty) await ctrl.runInCloud(task);
+  }
+
+  Future<void> _askSchedule(S s, ChatController ctrl) async {
+    final c = TextEditingController();
+    var freq = ScheduleFrequency.weekly;
+    final task = await showDialog<ScheduledTask>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, setLocal) => AlertDialog(
+          title: Text(s.scheduleTask),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: c,
+                autofocus: true,
+                minLines: 3,
+                maxLines: 6,
+                decoration: InputDecoration(hintText: s.scheduleHint),
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<ScheduleFrequency>(
+                segments: [
+                  ButtonSegment(
+                    value: ScheduleFrequency.daily,
+                    label: Text(s.daily),
+                  ),
+                  ButtonSegment(
+                    value: ScheduleFrequency.weekly,
+                    label: Text(s.weekly),
+                  ),
+                ],
+                selected: {freq},
+                onSelectionChanged: (v) => setLocal(() => freq = v.first),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                d,
+                ScheduledTask(task: c.text, frequency: freq, hourUtc: 3),
+              ),
+              child: Text(s.confirm),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (task != null && task.task.trim().isNotEmpty) {
+      await ctrl.scheduleTask(task);
+    }
   }
 
   List<Widget> _buildItems(BuildContext context, ChatState st, S s) {

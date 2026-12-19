@@ -14,6 +14,7 @@ import '../../domain/agent/agent_loop.dart';
 import '../../domain/test_first.dart';
 import '../../domain/agent/leader.dart';
 import '../../domain/agent/orchestrator.dart';
+import '../../domain/agent/post_merge.dart';
 import '../../domain/model_config.dart';
 import '../../domain/platform_scope.dart';
 import '../../domain/routing/router.dart';
@@ -21,12 +22,15 @@ import '../../domain/agent/approval.dart';
 import '../../domain/agent/auto_merge.dart';
 import '../../domain/agent/context_builder.dart';
 import '../../domain/chat.dart';
+import '../../domain/pr_lessons.dart';
 import '../../domain/supervisor/supervisor.dart';
 import '../../domain/entities.dart';
 import '../../domain/tools/tool_defs.dart';
+import '../../data/security/osv_service.dart';
 import '../../data/version_checker.dart';
 import '../../data/github/cloud_agent_service.dart';
 import '../../domain/cloud/cloud_agent.dart';
+import '../../domain/cloud/scheduled_task.dart';
 import '../../domain/report.dart';
 import '../../domain/status_question.dart';
 import '../../domain/tools/edit_guards.dart';
@@ -376,6 +380,18 @@ class ChatController extends Notifier<ChatState> {
           if (saved != PlatformScope.any) _session.platformScope = saved;
         } catch (_) {}
       }
+      if (!_lessonsLoaded) {
+        _lessonsLoaded = true;
+        try {
+          final existing = await notesStore.read(repo.fullName);
+          final closed = await gh.listPullRequests(repo, state: 'closed');
+          for (final line in rejectedPrLessons(closed, existing)) {
+            await notesStore.append(repo.fullName, line);
+          }
+        } catch (_) {
+          // Learning is best effort.
+        }
+      }
       final detected = detectPlatformScope(lastUser.text);
       if (detected != PlatformScope.any && detected != _session.platformScope) {
         _session.platformScope = detected;
@@ -411,6 +427,7 @@ class ChatController extends Notifier<ChatState> {
         notes: ref.read(notesStoreProvider),
         maxFileChars: small ? 6000 : 15000,
         versionExists: VersionChecker().exists,
+        vulnScan: OsvService().scan,
       );
       final langName = settings.languageCode == 'ar'
           ? 'Arabic (Egyptian dialect is fine)'
@@ -694,6 +711,59 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
+  /// Installs a recurring task: a PR adding a schedule workflow that runs the
+  /// cloud agent. The model key goes to an Actions secret, encrypted.
+  Future<void> scheduleTask(ScheduledTask t) async {
+    if (state.running || t.task.trim().isEmpty) return;
+    final settings = ref.read(settingsProvider);
+    final s = S(settings.languageCode);
+    final store = ref.read(secureStoreProvider);
+    state = state.copyWith(running: true, error: null);
+    try {
+      final gh = requireGitHub(ref);
+      final svc = CloudAgentService(gh);
+      final usable = await ProviderSelector(state.modelId).usable(settings, store);
+      final id = state.modelId != 'auto'
+          ? state.modelId
+          : settings.workerChain.firstWhere(usable.contains, orElse: () => '');
+      if (id.isEmpty || !settings.models.any((m) => m.id == id)) {
+        _note(s.cloudNoModel);
+        return;
+      }
+      final model = settings.modelById(id);
+      final key = await store.aiKey(model.keyRef);
+      if (key == null || key.isEmpty || model.model.isEmpty) {
+        _note(s.cloudNoModel);
+        return;
+      }
+      if (!await svc.isInstalled(repo)) {
+        final pr = await svc.install(repo);
+        if (pr != null) {
+          _session.openPrNumber = pr.number;
+          state = state.copyWith(prNumber: pr.number);
+          _note(s.cloudInstallOpened(pr.number));
+        }
+        return;
+      }
+      await svc.uploadKey(repo, key);
+      final tree = await gh.getTree(repo);
+      final pr = await svc.installSchedule(
+        repo,
+        t,
+        model: CloudAgent.modelFor(model),
+        baseUrl: CloudAgent.baseUrlFor(model),
+        buildCmd: CloudAgent.buildCommandFor(tree.map((e) => e.path)),
+      );
+      _session.openPrNumber = pr.number;
+      state = state.copyWith(prNumber: pr.number);
+      _note(s.scheduleOpened(pr.number, t.describe(arabic: s.isAr)));
+    } on AppException catch (e) {
+      _note(s.cloudError(e.message));
+    } finally {
+      state = state.copyWith(running: false);
+    }
+  }
+
   /// Posts an `@claude` review request (with the run trace) on the open PR.
   /// Once per PR per chat; needs the supervisor workflow + token in that repo.
   Future<void> askClaude(String reason) async {
@@ -767,6 +837,33 @@ class ChatController extends Notifier<ChatState> {
     _lesson('Merged PR #$n on ${_session.workingBranch ?? 'branch'}');
     _session.openPrNumber = null;
     _session.workingBranch = null;
+    if (_session.baselineBroken == null) unawaited(_watchAfterMerge(n));
+  }
+
+  /// After a merge, watches CI of the default branch. If the merge turned it
+  /// red, tells the user right away and points the PR bar at the merged PR,
+  /// so the one-tap rollback is ready.
+  Future<void> _watchAfterMerge(int n) async {
+    try {
+      final gh = requireGitHub(ref);
+      final pr = await gh.getPullRequest(repo, n);
+      final sha = pr.mergeCommitSha;
+      if (sha == null) return;
+      final result = await PostMergeWatcher(
+        fetch: () => gh.ciStateScoped(repo, sha, _session.platformScope),
+        delay: () => Future<void>.delayed(const Duration(seconds: 20)),
+      ).run();
+      if (result != PostMergeResult.broken) return;
+      final s = S(ref.read(settingsProvider).languageCode);
+      _lesson('CI failed on ${repo.defaultBranch} after merging PR #$n');
+      state = state.copyWith(prNumber: n);
+      _note(s.mergeBrokeMain(n));
+      if (ref.read(settingsProvider).notificationsEnabled) {
+        await ref.read(notifierProvider).show('RepoPilot', s.mergeBrokeMain(n));
+      }
+    } catch (_) {
+      // Best effort: the user can still see CI in the PRs tab.
+    }
   }
 
   /// One-tap rollback: opens a revert PR for the merged PR shown in the bar.
@@ -838,6 +935,7 @@ class ChatController extends Notifier<ChatState> {
 
   bool _baselineChecked = false;
   bool _scopeLoaded = false;
+  bool _lessonsLoaded = false;
 
   /// Once per chat: does the default branch already fail CI? Then a failing
   /// branch is not the worker's fault and the user should fix CI first.

@@ -81,6 +81,10 @@ class S {
     'هيتفتح PR يعكس الدمج ده. تكمل؟',
     'This opens a PR that reverts the merge. Continue?',
   );
+  String mergeBrokeMain(int n) => _t(
+    'تحذير: بعد دمج PR #$n الـ CI على الفرع الرئيسي فشل. اضغط تراجع (Undo) على الـ PR ده لفتح PR يعكس الدمج.',
+    'Warning: CI failed on the main branch after merging PR #$n. Tap Undo on that PR to open a revert PR.',
+  );
   String get rollbackOpened => _t(
     'اتفتح PR التراجع. ادمجه لإتمام التراجع.',
     'Revert PR opened. Merge it to finish the rollback.',
@@ -245,6 +249,30 @@ class S {
   String get result => _t('النتيجة', 'Result');
   String get model => _t('الموديل', 'Model');
   String tokens(int n) => _t('$n توكن', '$n tokens');
+  String get issues => _t('Issues', 'Issues');
+  String get noIssues => _t('مفيش issues مفتوحة', 'No open issues');
+  String get solveWithAi => _t('حلّها بالـ AI', 'Solve with AI');
+  String get applyReview => _t('نفّذ ملاحظات المراجعة', 'Apply review comments');
+  String get noReviewComments =>
+      _t('مفيش ملاحظات مراجعة على الـ PR ده', 'No review comments on this PR');
+  String get scheduleTask => _t('مهمة مجدولة', 'Scheduled task');
+  String get scheduleHint => _t(
+    'مثال: حدّث الـ dependencies وافتح PR',
+    'e.g. Update the dependencies and open a PR',
+  );
+  String get daily => _t('يومياً', 'Daily');
+  String get weekly => _t('أسبوعياً (الاثنين)', 'Weekly (Monday)');
+  String scheduleOpened(int n, String when) => _t(
+    'فتحت PR رقم #$n بيضيف مهمة مجدولة ($when). ادمجه عشان تشتغل. المهمة بتستهلك حصة الموديل في كل تشغيل.',
+    'Opened PR #$n adding a scheduled task ($when). Merge it to activate. Each run spends model quota.',
+  );
+  String get testBuild => _t('نزّل APK للتجربة', 'Download test APK');
+  String get noTestBuild => _t(
+    'مفيش APK جاهز للـ PR ده لسه (الـ CI لازم ينجح ويرفع الـ APK).',
+    'No APK is ready for this PR yet (CI must pass and upload the APK).',
+  );
+  String get exportChat => _t('نسخ المحادثة (Markdown)', 'Copy chat as Markdown');
+  String get chatCopied => _t('اتنسخت المحادثة', 'Chat copied');
   String get clearChat => _t('مسح المحادثة', 'Clear chat');
   String get repoNotes => _t('ملاحظات الريبو', 'Repo notes');
   String get repoNotesHint => _t(
@@ -282,6 +310,7 @@ class S {
     'list_files' => _t('عرض الملفات', 'List files'),
     'read_file' => _t('قراءة ملف', 'Read file'),
     'search_code' => _t('بحث في الكود', 'Search code'),
+    'check_dependencies' => _t('فحص الثغرات في المكتبات', 'Dependency security scan'),
     'find_references' => _t('أماكن الاستخدام', 'Find references'),
     'go_to_definition' => _t('مكان التعريف', 'Go to definition'),
     'create_or_update_files' => _t('كتابة ملفات', 'Write files'),
