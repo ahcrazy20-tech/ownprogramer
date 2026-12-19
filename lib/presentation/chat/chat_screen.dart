@@ -21,6 +21,7 @@ import 'approval_card.dart';
 import 'chat_controller.dart';
 import 'supervisor_dialog.dart';
 import 'templates.dart';
+import 'trace_screen.dart';
 import 'notes_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
@@ -232,6 +233,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     builder: (_) => NotesScreen(repo: widget.repo.ref),
                   ),
                 );
+              } else if (v == 'trace') {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TraceScreen(lines: ctrl.traceLines),
+                  ),
+                );
               } else if (v == 'clear') {
                 ctrl.clear();
               } else if (v == 'claude') {
@@ -258,6 +265,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               }
             },
             itemBuilder: (_) => [
+              PopupMenuItem(value: 'trace', child: Text(s.runSteps)),
               PopupMenuItem(value: 'notes', child: Text(s.repoNotes)),
               PopupMenuItem(value: 'claude', child: Text(s.claudeSupervisor)),
               PopupMenuItem(value: 'cloud', child: Text(s.cloudAgent)),

@@ -273,6 +273,15 @@ class S {
     'No APK is ready for this PR yet (CI must pass and upload the APK).',
   );
   String get exportChat => _t('نسخ المحادثة (Markdown)', 'Copy chat as Markdown');
+  String get runSteps => _t('خطوات البرنامج', 'Run steps');
+  String get copyTrace => _t('نسخ الخطوات', 'Copy steps');
+  String get traceCopied => _t('اتنسخت الخطوات', 'Steps copied');
+  String get traceEmpty => _t('لسه مفيش خطوات. ابعت مهمة الأول.', 'No steps yet. Send a task first.');
+  String traceRequests(int n) => _t('$n طلب للموديل', '$n model requests');
+  String traceTools(int n) => _t('$n أداة', '$n tool calls');
+  String traceTokens(int n) => _t('$n توكن', '$n tokens');
+  String traceErrors(int n) => _t('$n خطأ', '$n errors');
+  String traceStops(int n) => _t('$n توقف', '$n stops');
   String get chatCopied => _t('اتنسخت المحادثة', 'Chat copied');
   String get clearChat => _t('مسح المحادثة', 'Clear chat');
   String get repoNotes => _t('ملاحظات الريبو', 'Repo notes');
