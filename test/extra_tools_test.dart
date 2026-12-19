@@ -35,7 +35,7 @@ Future<void> main() async {}
 
 ToolExecutor _executor({int? pr}) {
   final adapter = FakeAdapter((o) {
-    final p = o.path as String;
+    final p = o.path;
     if (p.contains('/contents/')) {
       return jsonBody({
         'sha': 's',

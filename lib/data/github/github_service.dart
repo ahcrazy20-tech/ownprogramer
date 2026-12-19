@@ -500,7 +500,7 @@ class GitHubService {
       query: {
         'per_page': perPage,
         if (path != null && path.isNotEmpty) 'path': path,
-        if (ref != null) 'sha': ref,
+        'sha': ?ref,
       },
     ) as List;
     return [
