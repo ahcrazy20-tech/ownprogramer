@@ -922,6 +922,9 @@ class ChatController extends Notifier<ChatState> {
   /// Requests the worker made in the current turn (for the report/budget).
   int _requestsThisTurn = 0;
 
+  /// Lines of the run trace (requests, tools, tokens, stops) for the UI.
+  List<String> get traceLines => List.unmodifiable(_session.trace);
+
   /// Warns before a task that the worker's daily quota may not cover.
   void _warnBudget(RouterStore router, AppSettings s, String? workerId) {
     if (workerId == null || !s.models.any((m) => m.id == workerId)) return;
@@ -1086,11 +1089,15 @@ class ChatController extends Notifier<ChatState> {
       case AgentToolStarted(:final call):
         state = state.copyWith(currentTool: call);
       case AgentUsageEvent(:final usage, :final providerId):
+        _session.log(
+          'tokens in=${usage.inputTokens} out=${usage.outputTokens} [$providerId]',
+        );
         final u = ref.read(usageStoreProvider);
         u.add(repo.fullName, providerId, usage.total);
         state = state.copyWith(chatTokens: u.forChat(repo.fullName));
       case AgentRequestStarted(:final providerId):
         _requestsThisTurn++;
+        _session.log('request #$_requestsThisTurn [$providerId]');
         unawaited(router.countRequest(providerId));
       case AgentProviderSwitched(
         :final from,
