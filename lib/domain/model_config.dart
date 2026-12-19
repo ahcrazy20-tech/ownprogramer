@@ -188,6 +188,17 @@ class ModelConfig {
       baseUrl: 'https://api.groq.com/openai/v1',
       dailyLimit: 1000,
     ),
+    // Cheap paid worker with no tight daily cap (1M context). The model id
+    // can be changed in Settings if DeepSeek renames it. Note: requests go to
+    // DeepSeek's servers, so avoid it for sensitive code.
+    ModelConfig(
+      id: 'deepseek',
+      label: 'DeepSeek V4 Flash',
+      kind: ProviderKind.openai,
+      model: 'deepseek-v4-flash',
+      keyRef: 'deepseek',
+      baseUrl: 'https://api.deepseek.com/v1',
+    ),
     ModelConfig(
       id: 'nvidia',
       label: 'NVIDIA Build',

@@ -48,6 +48,12 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - The agent script is stdlib-only Python; its source is `tool/cloud_agent/agent.py` and `agent_script.dart` must stay identical (a test checks it). The script cannot touch `.github/` or `.git`, strips secrets from command env, and never claims a build result it did not run.
 - A short "merge" / "ادمج" message in the chat is handled by the app (`isMergeRequest`, `_handleMergeRequest`): finds the open PR, refuses while CI is pending or the guards block, else merges and says so. The worker has no merge tool.
 
+## Never end a turn silently
+- Providers turn `finishReason`/`finish_reason` into `StopChunk(StopReason)` (length, blocked, malformed). `AgentLoop` retries cut-off, malformed or empty replies up to `maxRecoveries` (2) with a hidden instruction, then emits `AgentStopped`, which the chat shows as a localized note. Gemini sends an explicit `maxOutputTokens`.
+- `HistoryCompactor` also shrinks older tool results inside the current turn once they exceed 60K characters (newest 3 stay whole).
+- The session trace records every request and token count; the chat menu "Run steps" screen (`trace_screen.dart`, `run_trace.dart`) shows it.
+- Read-only helper tools: `read_files`, `file_outline`, `get_pr_diff`, `list_pr_comments`, `git_log`.
+
 ## Quality gates
 - `flutter analyze` must be clean and `flutter test` green before merging.
 - New logic in domain/data needs a unit test (mock HTTP through a fake Dio adapter, see `test/support`).
