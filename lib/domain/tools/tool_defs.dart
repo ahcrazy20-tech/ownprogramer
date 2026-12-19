@@ -30,6 +30,11 @@ class ToolNames {
   static const getRunLogs = 'get_run_logs';
   static const remember = 'remember';
   static const checkBranchCi = 'check_branch_ci';
+  static const readFiles = 'read_files';
+  static const fileOutline = 'file_outline';
+  static const getPrDiff = 'get_pr_diff';
+  static const listPrComments = 'list_pr_comments';
+  static const gitLog = 'git_log';
 
   static const writes = {createOrUpdateFiles, editFile, deleteFile};
 }
@@ -235,6 +240,45 @@ final List<ToolSpec> workerTools = [
         'description': 'Seconds to wait (0-60)',
       },
     }),
+  ),
+  ToolSpec(
+    ToolNames.readFiles,
+    'Read several files in ONE call (max 6, each cut to about 6000 characters). '
+    'Use this instead of many read_file calls when you need several small files.',
+    _obj({
+      'paths': {
+        'type': 'array',
+        'items': {'type': 'string'},
+        'description': 'File paths',
+      },
+    }, ['paths']),
+  ),
+  ToolSpec(
+    ToolNames.fileOutline,
+    'List the classes, functions and methods of a source file with line numbers, '
+    'without reading its body. Then use read_file with start_line/end_line.',
+    _obj({'path': _str('File path')}, ['path']),
+  ),
+  ToolSpec(
+    ToolNames.getPrDiff,
+    'Show the changed files and patches of a pull request (defaults to the PR '
+    'opened in this chat). Use it to review your own work.',
+    _obj({
+      'number': {'type': 'integer', 'description': 'PR number (optional)'},
+    }),
+  ),
+  ToolSpec(
+    ToolNames.listPrComments,
+    'List review comments and discussion of a pull request (defaults to the PR '
+    'opened in this chat).',
+    _obj({
+      'number': {'type': 'integer', 'description': 'PR number (optional)'},
+    }),
+  ),
+  ToolSpec(
+    ToolNames.gitLog,
+    'Recent commits of the repo or of one file (why it changed and when).',
+    _obj({'path': _str('File path (optional)')}),
   ),
   ToolSpec(
     ToolNames.remember,

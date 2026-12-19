@@ -1144,6 +1144,14 @@ class ToolCard extends StatelessWidget {
       case ToolNames.editFile:
       case ToolNames.deleteFile:
         return '${a['path'] ?? '/'}';
+      case ToolNames.fileOutline:
+      case ToolNames.gitLog:
+        return '${a['path'] ?? ''}';
+      case ToolNames.readFiles:
+        return ((a['paths'] as List?) ?? []).join(', ');
+      case ToolNames.getPrDiff:
+      case ToolNames.listPrComments:
+        return a['number'] == null ? '' : '#${a['number']}';
       case ToolNames.searchCode:
         return '${a['query'] ?? ''}';
       case ToolNames.findReferences:

@@ -486,6 +486,37 @@ class GitHubService {
     return PullRequestInfo.fromJson(Map<String, dynamic>.from(j));
   }
 
+  /// Recent commits (newest first) touching [path] (or the whole branch):
+  /// "shortsha date author: subject" lines.
+  Future<List<String>> listCommits(
+    RepoRef repo, {
+    String? path,
+    String? ref,
+    int perPage = 15,
+  }) async {
+    final j = await _request(
+      'GET',
+      '${_r(repo)}/commits',
+      query: {
+        'per_page': perPage,
+        if (path != null && path.isNotEmpty) 'path': path,
+        'sha': ?ref,
+      },
+    ) as List;
+    return [
+      for (final c in j)
+        if (c is Map)
+          () {
+            final commit = (c['commit'] as Map?) ?? const {};
+            final author = (commit['author'] as Map?) ?? const {};
+            final msg = ((commit['message'] as String?) ?? '').split('\n').first;
+            final date = ((author['date'] as String?) ?? '').split('T').first;
+            final sha = ((c['sha'] as String?) ?? '').padRight(7).substring(0, 7);
+            return '$sha $date ${author['name'] ?? ''}: $msg';
+          }(),
+    ];
+  }
+
   Future<List<FileDiff>> pullRequestFiles(RepoRef repo, int number) async {
     final j = await _request(
       'GET',
