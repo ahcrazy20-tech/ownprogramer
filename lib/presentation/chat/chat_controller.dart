@@ -1105,6 +1105,9 @@ class ChatController extends Notifier<ChatState> {
       case AgentLimitReached():
         _session.log('tool call limit reached');
         state = state.copyWith(limitReached: true);
+      case AgentStopped(:final reason):
+        _session.log('turn stopped: ${reason?.name ?? 'empty reply'}');
+        _note(S(ref.read(settingsProvider).languageCode).stoppedBecause(reason));
       case AgentBudgetReached():
         state = state.copyWith(
           error: const ChatError(ChatErrorKind.budget, 'Token budget reached.'),

@@ -36,6 +36,24 @@ class UsageChunk extends LlmChunk {
   final LlmUsage usage;
 }
 
+/// Why a model turn ended abnormally. Providers normalise their own finish
+/// reasons into these values; a normal end of turn yields no chunk at all.
+enum StopReason {
+  /// The reply hit the output-token limit and was cut off.
+  length,
+
+  /// The provider refused or filtered the reply (safety, recitation, ...).
+  blocked,
+
+  /// The model tried to call a tool but produced an unusable call.
+  malformed,
+}
+
+class StopChunk extends LlmChunk {
+  const StopChunk(this.reason);
+  final StopReason reason;
+}
+
 /// Adding a new model backend = implementing this one class.
 abstract class LlmProvider {
   String get id;

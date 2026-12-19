@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import '../domain/llm/llm_provider.dart';
 
 /// Tiny hand-rolled localization (Arabic default, English). Adding a string =
 /// adding one getter, no code generation required.
@@ -292,6 +293,24 @@ class S {
     'وصلت للحد الأقصى للتوكنز في المحادثة دي',
     'Token budget for this chat reached',
   );
+  String stoppedBecause(StopReason? r) => switch (r) {
+    StopReason.length => _t(
+      'الموديل وقف لأن الرد اتقطع عند حد التوكنز الخارجة. اكتب "كمّل" عشان يكمل بخطوات أصغر.',
+      'The model stopped because its reply hit the output limit. Type "continue" to resume in smaller steps.',
+    ),
+    StopReason.blocked => _t(
+      'المزود رفض أو حجب الرد (فلتر أمان). جرّب صياغة تانية أو موديل تاني.',
+      'The provider blocked the reply (safety filter). Rephrase or switch model.',
+    ),
+    StopReason.malformed => _t(
+      'الموديل فشل يكتب استدعاء أداة صحيح بعد محاولتين. اكتب "كمّل" أو غيّر الموديل.',
+      'The model could not produce a valid tool call after two retries. Type "continue" or switch model.',
+    ),
+    null => _t(
+      'الموديل رجّع رد فاضي بعد محاولتين. اكتب "كمّل" أو غيّر الموديل.',
+      'The model returned an empty reply after two retries. Type "continue" or switch model.',
+    ),
+  };
   String get raiseBudget => _t(
     'زوّد الحد من الإعدادات أو امسح المحادثة.',
     'Raise the budget in Settings or clear the chat.',

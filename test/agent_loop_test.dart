@@ -142,4 +142,52 @@ void main() {
     expect(llm.calls, 0);
     expect(events.single, isA<AgentBudgetReached>());
   });
+
+  group('abnormal turn endings are never silent', () {
+    AgentLoop loopFor(FakeLlm llm) =>
+        AgentLoop(providers: [llm], executor: executor(), tools: workerTools);
+
+    test('cut-off reply is continued', () async {
+      final llm = FakeLlm([
+        [const TextChunk('half'), const StopChunk(StopReason.length)],
+        [const TextChunk('rest done')],
+      ]);
+      final history = [ChatMessage.user('go')];
+      final events = await runLoop(loopFor(llm), history);
+      expect(llm.calls, 2);
+      expect(events.whereType<AgentStopped>(), isEmpty);
+      expect(history.any((m) => m.hidden && m.text.contains('cut off')), isTrue);
+    });
+
+    test('empty reply is retried, then reported', () async {
+      final llm = FakeLlm([
+        const <LlmChunk>[],
+        const <LlmChunk>[],
+        const <LlmChunk>[],
+      ]);
+      final events = await runLoop(loopFor(llm), [ChatMessage.user('go')]);
+      expect(llm.calls, 3);
+      final stopped = events.whereType<AgentStopped>().single;
+      expect(stopped.reason, isNull);
+    });
+
+    test('malformed tool call is retried once then recovers', () async {
+      final llm = FakeLlm([
+        [const StopChunk(StopReason.malformed)],
+        [const TextChunk('ok')],
+      ]);
+      final events = await runLoop(loopFor(llm), [ChatMessage.user('go')]);
+      expect(llm.calls, 2);
+      expect(events.whereType<AgentStopped>(), isEmpty);
+    });
+
+    test('blocked reply stops at once with a reason', () async {
+      final llm = FakeLlm([
+        [const StopChunk(StopReason.blocked)],
+      ]);
+      final events = await runLoop(loopFor(llm), [ChatMessage.user('go')]);
+      expect(llm.calls, 1);
+      expect(events.whereType<AgentStopped>().single.reason, StopReason.blocked);
+    });
+  });
 }

@@ -147,6 +147,7 @@ class OpenAICompatibleProvider implements LlmProvider {
 
     final pending = <int, _PartialCall>{};
     LlmUsage? usage;
+    StopReason? stop;
     await for (final data in sseData(res.data!.stream)) {
       if (data.trim() == '[DONE]') break;
       final j = jsonDecode(data);
@@ -160,6 +161,9 @@ class OpenAICompatibleProvider implements LlmProvider {
       }
       final choices = j['choices'];
       if (choices is! List || choices.isEmpty) continue;
+      final fr = (choices.first as Map)['finish_reason'];
+      if (fr == 'length') stop = StopReason.length;
+      if (fr == 'content_filter') stop = StopReason.blocked;
       final delta = (choices.first as Map)['delta'];
       if (delta is! Map) continue;
       final content = delta['content'];
@@ -192,6 +196,7 @@ class OpenAICompatibleProvider implements LlmProvider {
       );
     }
     if (usage != null) yield UsageChunk(usage);
+    if (stop != null) yield StopChunk(stop);
   }
 }
 
