@@ -250,6 +250,16 @@ class ToolExecutor {
           return await _remember(call.args);
         case ToolNames.checkBranchCi:
           return await _checkCi(call.args);
+        case ToolNames.readFiles:
+          return await _readFiles(call.args);
+        case ToolNames.fileOutline:
+          return await _fileOutline(call.args);
+        case ToolNames.getPrDiff:
+          return await _prDiff(call.args);
+        case ToolNames.listPrComments:
+          return await _prComments(call.args);
+        case ToolNames.gitLog:
+          return await _gitLog(call.args);
         default:
           return ToolResult('Unknown tool "${call.name}".', isError: true);
       }
@@ -329,6 +339,108 @@ class ToolExecutor {
       out = '${out.substring(0, maxFileChars)}\n[range truncated]';
     }
     return ToolResult('[lines ${from + 1}-$to of ${lines.length}]\n$out');
+  }
+
+  static const _perFileChars = 6000;
+
+  Future<ToolResult> _readFiles(Map<String, dynamic> a) async {
+    final raw = a['paths'];
+    final paths = raw is List
+        ? [for (final p in raw) if (p is String && p.trim().isNotEmpty) p.trim()]
+        : <String>[];
+    if (paths.isEmpty) throw _BadArgs('paths must be a non-empty list');
+    final out = StringBuffer();
+    for (final p in paths.take(6)) {
+      out.writeln('=== $p ===');
+      try {
+        state.markSeen(p);
+        final f = await github.readFile(repo, p, ref: _ref, maxChars: 200000);
+        out.writeln(
+          f.text.length > _perFileChars
+              ? '${f.text.substring(0, _perFileChars)}\n[cut at $_perFileChars chars; use read_file with start_line/end_line]'
+              : f.text,
+        );
+      } on AppException catch (e) {
+        out.writeln('(error: ${e.message})');
+      }
+    }
+    if (paths.length > 6) {
+      out.writeln('(only the first 6 of ${paths.length} files were read)');
+    }
+    return ToolResult(out.toString());
+  }
+
+  static final _declaration = RegExp(
+    r'^\s*(?:(?:export|public|private|protected|internal|abstract|sealed|final|static|async|override|data|open|suspend|pub)\s+)*'
+    r'(?:class|enum|mixin|extension|interface|struct|object|trait|fun|def|function|func|fn|type)\s+\w+',
+  );
+  static final _notDecl = RegExp(r'^(else|return|new|throw|await|yield)\b');
+  static final _method = RegExp(
+    r'^ {0,4}(?:static\s+)?[A-Za-z_][\w<>?,\[\]\s]*\s+\w+\s*\([^;]*\)\s*(?:async\s*)?(?:\{|=>)\s*',
+  );
+
+  Future<ToolResult> _fileOutline(Map<String, dynamic> a) async {
+    final path = _reqStr(a, 'path');
+    state.markSeen(path);
+    final f = await github.readFile(repo, path, ref: _ref, maxChars: 2000000);
+    final lines = f.text.split('\n');
+    final out = <String>[];
+    for (var i = 0; i < lines.length && out.length < 150; i++) {
+      final l = lines[i];
+      final t = l.trim();
+      if (t.startsWith('//') || t.startsWith('*') || _notDecl.hasMatch(t)) continue;
+      if (_declaration.hasMatch(l) || _method.hasMatch(l)) {
+        out.add('${i + 1}: ${_oneLine(l.trim(), 110)}');
+      }
+    }
+    if (out.isEmpty) {
+      return ToolResult('No declarations found in $path (${lines.length} lines).');
+    }
+    return ToolResult('$path (${lines.length} lines)\n${out.join('\n')}');
+  }
+
+  int _prNumber(Map<String, dynamic> a) {
+    final n = _optInt(a, 'number') ?? state.openPrNumber;
+    if (n == null) throw _BadArgs('no pull request number (none opened in this chat yet)');
+    return n;
+  }
+
+  Future<ToolResult> _prDiff(Map<String, dynamic> a) async {
+    final n = _prNumber(a);
+    final files = await github.pullRequestFiles(repo, n);
+    if (files.isEmpty) return ToolResult('PR #$n has no changed files.');
+    final out = StringBuffer('PR #$n: ${files.length} files\n');
+    for (final f in files) {
+      out.writeln('--- ${f.path} (${f.status}, +${f.additions} -${f.deletions})');
+      final p = f.patch ?? '(no patch: binary or too large)';
+      out.writeln(p.length > 3000 ? '${p.substring(0, 3000)}\n[patch cut]' : p);
+      if (out.length > 20000) {
+        out.writeln('[output cut; remaining files not shown]');
+        break;
+      }
+    }
+    return ToolResult(out.toString());
+  }
+
+  Future<ToolResult> _prComments(Map<String, dynamic> a) async {
+    final n = _prNumber(a);
+    final notes = await github.listReviewNotes(repo, n);
+    final talk = await github.listIssueComments(repo, n);
+    final out = StringBuffer();
+    for (final c in notes) {
+      final where = c.path == null ? '' : ' [${c.path}${c.line == null ? '' : ':${c.line}'}]';
+      out.writeln('review ${c.author}$where: ${_oneLine(c.text, 400)}');
+    }
+    for (final c in talk) {
+      out.writeln('comment ${c.$1}: ${_oneLine(c.$2, 400)}');
+    }
+    return ToolResult(out.isEmpty ? 'No comments on PR #$n.' : out.toString());
+  }
+
+  Future<ToolResult> _gitLog(Map<String, dynamic> a) async {
+    final path = (a['path'] as String?)?.trim();
+    final lines = await github.listCommits(repo, path: path, ref: _ref);
+    return ToolResult(lines.isEmpty ? '(no commits)' : lines.join('\n'));
   }
 
   int? _optInt(Map<String, dynamic> a, String key) {
