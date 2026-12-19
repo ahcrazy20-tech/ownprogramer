@@ -5,17 +5,25 @@ import '../chat.dart';
 /// Shrinks the history that is SENT to the model (the stored transcript is
 /// untouched). Every model call re-sends the whole conversation, so old file
 /// dumps are the biggest token sink. Results from previous user turns are cut
-/// down; the current turn stays complete.
+/// down. The current turn stays complete until its tool results grow past
+/// [currentTurnLimitChars]; then only the most recent [keepRecentResults]
+/// stay whole and earlier ones are cut to [maxCurrentOldToolChars].
 class HistoryCompactor {
   HistoryCompactor({
     this.maxOldToolChars = 500,
     this.maxOldArgChars = 400,
     this.maxOldMessages = 60,
+    this.currentTurnLimitChars = 60000,
+    this.keepRecentResults = 3,
+    this.maxCurrentOldToolChars = 800,
   });
 
   final int maxOldToolChars;
   final int maxOldArgChars;
   final int maxOldMessages;
+  final int currentTurnLimitChars;
+  final int keepRecentResults;
+  final int maxCurrentOldToolChars;
 
   List<ChatMessage> compact(List<ChatMessage> history) {
     history = [
@@ -23,7 +31,8 @@ class HistoryCompactor {
         if (m.role != ChatRole.note) m,
     ];
     final lastUser = history.lastIndexWhere((m) => m.role == ChatRole.user);
-    if (lastUser <= 0) return List.of(history);
+    if (lastUser < 0) return List.of(history);
+    if (lastUser == 0) return _shrinkCurrent(history);
 
     var old = history.sublist(0, lastUser);
     final current = history.sublist(lastUser);
@@ -38,7 +47,47 @@ class HistoryCompactor {
       old = old.sublist(start);
     }
 
-    return [...old.map(_shrink).map(_dropImages), ...current];
+    return [
+      ...old.map(_shrink).map(_dropImages),
+      ..._shrinkCurrent(current),
+    ];
+  }
+
+  /// Inside one long turn the model re-reads everything on every request.
+  /// Once tool results of this turn exceed the limit, older ones are cut
+  /// (the newest [keepRecentResults] stay complete).
+  List<ChatMessage> _shrinkCurrent(List<ChatMessage> current) {
+    var total = 0;
+    final toolIdx = <int>[];
+    for (var i = 0; i < current.length; i++) {
+      if (current[i].role == ChatRole.tool) {
+        total += current[i].text.length;
+        toolIdx.add(i);
+      }
+    }
+    if (total <= currentTurnLimitChars || toolIdx.length <= keepRecentResults) {
+      return List.of(current);
+    }
+    final cutUpTo = toolIdx.length - keepRecentResults;
+    final cut = toolIdx.take(cutUpTo).toSet();
+    return [
+      for (var i = 0; i < current.length; i++)
+        if (cut.contains(i) &&
+            current[i].text.length > maxCurrentOldToolChars)
+          ChatMessage(
+            role: ChatRole.tool,
+            text:
+                '${current[i].text.substring(0, maxCurrentOldToolChars)}\n'
+                '[earlier result shortened to save tokens; use read_file with '
+                'start_line/end_line to see a specific part again]',
+            toolCallId: current[i].toolCallId,
+            toolName: current[i].toolName,
+            isError: current[i].isError,
+            at: current[i].at,
+          )
+        else
+          current[i],
+    ];
   }
 
   static int _chars(List<ChatMessage> l) {
