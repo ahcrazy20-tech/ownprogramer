@@ -72,6 +72,11 @@ class ModelConfig {
       .map((e) => ModelConfig.fromJson(Map<String, dynamic>.from(e as Map)))
       .toList();
 
+  /// Separate OpenRouter key slot for the leader (planning/review) so its
+  /// daily quota is independent from the worker's. Falls back to the main
+  /// `openrouter` key until a second key is saved.
+  static const leaderKeyRef = 'openrouter#leader';
+
   /// Strongest free OpenRouter models first (verified listed as free on
   /// openrouter.ai on 2026-12-13). They need an OpenRouter key.
   static const leaderPresets = <ModelConfig>[
@@ -80,7 +85,7 @@ class ModelConfig {
       label: 'Leader: GLM 5.3',
       kind: ProviderKind.openai,
       model: 'z-ai/glm-5.3:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -89,7 +94,7 @@ class ModelConfig {
       label: 'Leader: INTELLECT-4',
       kind: ProviderKind.openai,
       model: 'prime-intellect/intellect-4:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -98,7 +103,7 @@ class ModelConfig {
       label: 'Leader: Meta Muse Ember 1.1',
       kind: ProviderKind.openai,
       model: 'meta/muse-ember-1.1:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -107,7 +112,7 @@ class ModelConfig {
       label: 'Leader: Nemotron 3 Ultra',
       kind: ProviderKind.openai,
       model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -116,7 +121,7 @@ class ModelConfig {
       label: 'Leader: Nemotron 3.5 Super',
       kind: ProviderKind.openai,
       model: 'nvidia/nemotron-3.5-super-vl:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -125,7 +130,7 @@ class ModelConfig {
       label: 'Leader: Recursive Flint 1.1',
       kind: ProviderKind.openai,
       model: 'recursive/flint-v1.1:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -134,7 +139,7 @@ class ModelConfig {
       label: 'Leader: Gemma 4 31B',
       kind: ProviderKind.openai,
       model: 'google/gemma-4-31b-it:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -154,6 +159,7 @@ class ModelConfig {
   /// Default worker order: reliable free models with strong tool calling first.
   static const defaultWorkerChain = [
     'deepseek',
+    'gemini-hydrogen',
     'gemini-lite',
     'groq-kimi',
     'groq-llama',
@@ -195,6 +201,13 @@ class ModelConfig {
       model: 'mistral-large-latest',
       keyRef: 'mistral',
       baseUrl: 'https://api.mistral.ai/v1',
+    ),
+    ModelConfig(
+      id: 'gemini-hydrogen',
+      label: 'Gemini 4 Hydrogen',
+      kind: ProviderKind.gemini,
+      model: 'gemini-4-hydrogen',
+      keyRef: 'gemini',
     ),
     ModelConfig(
       id: 'gemini-lite',

@@ -135,6 +135,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   @override
   AppSettings build() {
     _p = ref.read(prefsProvider);
+    _migrateModels();
     var models = ModelConfig.defaults;
     final stored = _p.getString('models');
     if (stored != null) {
@@ -182,6 +183,25 @@ class SettingsNotifier extends Notifier<AppSettings> {
     );
   }
 
+  /// One-time: saved leader presets move to the leader's own key slot.
+  void _migrateModels() {
+    if (_p.getBool('leader_key_v1') ?? false) return;
+    final stored = _p.getString('models');
+    if (stored != null) {
+      try {
+        final list = ModelConfig.decodeList(stored)
+            .map(
+              (m) => m.id.startsWith('lead-') && m.keyRef == 'openrouter'
+                  ? m.copyWith(keyRef: ModelConfig.leaderKeyRef)
+                  : m,
+            )
+            .toList();
+        _p.setString('models', ModelConfig.encodeList(list));
+      } catch (_) {}
+    }
+    _p.setBool('leader_key_v1', true);
+  }
+
   /// One-time: put the stronger models added in this version at the front of
   /// chains the user already saved (new installs get them from the defaults).
   void _migrateChains() {
@@ -199,7 +219,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       );
     }
     if (_p.getStringList('worker_chain') != null) {
-      _p.setStringList('worker_chain', merge('worker_chain', ['deepseek']));
+      _p.setStringList('worker_chain', merge('worker_chain', ['deepseek', 'gemini-hydrogen']));
     }
     _p.setBool('chains_v2', true);
   }

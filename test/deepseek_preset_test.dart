@@ -3,6 +3,7 @@ import 'package:repopilot/domain/model_config.dart';
 
 void main() {
   modelPlanTests();
+  keyAndHydrogenTests();
   test('DeepSeek preset is an OpenAI-compatible model with its own key ref', () {
     final m = ModelConfig.defaults.firstWhere((p) => p.id == 'deepseek');
     expect(m.kind, ProviderKind.openai);
@@ -35,6 +36,24 @@ void modelPlanTests() {
         by,
       );
       expect(out, ['deepseek', 'gemini-lite', 'groq', 'nvidia']);
+    });
+  });
+}
+
+void keyAndHydrogenTests() {
+  group('leader key + hydrogen', () {
+    test('leader presets use their own OpenRouter key slot', () {
+      for (final m in ModelConfig.leaderPresets) {
+        expect(m.keyRef, ModelConfig.leaderKeyRef);
+        expect(m.keyFamily, 'openrouter');
+      }
+    });
+    test('Gemini 4 Hydrogen preset exists and is a worker', () {
+      final m = ModelConfig.defaults.firstWhere(
+        (p) => p.id == 'gemini-hydrogen',
+      );
+      expect(m.model, 'gemini-4-hydrogen');
+      expect(ModelConfig.defaultWorkerChain, contains('gemini-hydrogen'));
     });
   });
 }
