@@ -251,7 +251,7 @@ class AgentLoop {
               e.message,
               fromId: providers[providerIdx - 1].id,
               toId: providers[providerIdx].id,
-              error: e,
+              error: e is QuotaException ? e : null,
             ),
           );
           onEvent(const AgentStreamReset());
