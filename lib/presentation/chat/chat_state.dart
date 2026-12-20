@@ -9,6 +9,15 @@ class PendingApproval {
   final Completer<bool> completer;
 }
 
+/// A question from the agent (ask_user) waiting for the user's answer.
+class PendingQuestion {
+  PendingQuestion(this.question, this.options)
+    : completer = Completer<String?>();
+  final String question;
+  final List<String> options;
+  final Completer<String?> completer;
+}
+
 enum ChatErrorKind { quota, auth, budget, model, other }
 
 class ChatError {
@@ -24,6 +33,7 @@ class ChatState {
     this.running = false,
     this.currentTool,
     this.pending,
+    this.asking,
     this.error,
     this.modelId = 'gemini',
     this.chatTokens = 0,
@@ -40,6 +50,7 @@ class ChatState {
   final bool running;
   final ToolCall? currentTool;
   final PendingApproval? pending;
+  final PendingQuestion? asking;
   final ChatError? error;
   final String modelId;
   final int chatTokens;
@@ -68,6 +79,7 @@ class ChatState {
     bool? running,
     Object? currentTool = _keep,
     Object? pending = _keep,
+    Object? asking = _keep,
     Object? error = _keep,
     String? modelId,
     int? chatTokens,
@@ -88,6 +100,9 @@ class ChatState {
     pending: identical(pending, _keep)
         ? this.pending
         : pending as PendingApproval?,
+    asking: identical(asking, _keep)
+        ? this.asking
+        : asking as PendingQuestion?,
     error: identical(error, _keep) ? this.error : error as ChatError?,
     modelId: modelId ?? this.modelId,
     chatTokens: chatTokens ?? this.chatTokens,

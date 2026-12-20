@@ -18,6 +18,7 @@ import '../../domain/tools/tool_defs.dart';
 import '../common/code_view.dart';
 import '../common/model_picker.dart';
 import 'approval_card.dart';
+import 'question_card.dart';
 import 'chat_controller.dart';
 import 'supervisor_dialog.dart';
 import 'templates.dart';
@@ -433,7 +434,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (st.running &&
         st.streaming.isEmpty &&
         st.currentTool == null &&
-        st.pending == null) {
+        st.pending == null &&
+        st.asking == null) {
       out.add(
         Padding(
           padding: const EdgeInsets.all(8),
@@ -456,6 +458,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           onDecision: ref
               .read(chatControllerProvider(_ref).notifier)
               .resolveApproval,
+        ),
+      );
+    }
+    final q = st.asking;
+    if (q != null) {
+      out.add(
+        QuestionCard(
+          key: ValueKey(q.hashCode),
+          question: q.question,
+          options: q.options,
+          onAnswer: ref
+              .read(chatControllerProvider(_ref).notifier)
+              .answerQuestion,
         ),
       );
     }
@@ -1154,6 +1169,12 @@ class ToolCard extends StatelessWidget {
         return '${a['path'] ?? '/'}';
       case ToolNames.think:
         return '${a['thought'] ?? ''}';
+      case ToolNames.askUser:
+        return '${a['question'] ?? ''}';
+      case ToolNames.revertLastCommit:
+        return '${a['reason'] ?? ''}';
+      case ToolNames.updatePlan:
+        return '${(a['items'] as List?)?.length ?? 0}';
       case ToolNames.fileOutline:
       case ToolNames.gitLog:
         return '${a['path'] ?? ''}';

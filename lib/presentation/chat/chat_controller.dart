@@ -138,6 +138,13 @@ class ChatController extends Notifier<ChatState> {
     state = state.copyWith(queue: const []);
     final p = state.pending;
     if (p != null && !p.completer.isCompleted) p.completer.complete(false);
+    answerQuestion(null);
+  }
+
+  /// The user's answer to an ask_user question (null = dismissed).
+  void answerQuestion(String? answer) {
+    final q = state.asking;
+    if (q != null && !q.completer.isCompleted) q.completer.complete(answer);
   }
 
   void resolveApproval(bool ok) {
@@ -271,6 +278,7 @@ class ChatController extends Notifier<ChatState> {
     _history.add(msg);
     unawaited(_saveProgress());
     _session.turn++;
+    if (_session.taskPlan.allDone) _session.taskPlan.clear();
     _requestsThisTurn = 0;
     _session.commitsThisTurn = 0;
     _session.ciHintGiven = false;
@@ -436,6 +444,7 @@ class ChatController extends Notifier<ChatState> {
         loadSourceIndex: (sha) => indexStore.read(repo.fullName, sha),
         saveSourceIndex: (sha, files) =>
             indexStore.write(repo.fullName, sha, files),
+        askUser: _askUser,
       );
       final langName = settings.languageCode == 'ar'
           ? 'Arabic (Egyptian dialect is fine)'
@@ -513,6 +522,7 @@ class ChatController extends Notifier<ChatState> {
             bugFixTest: _session.requireTest,
             testFirst: settings.testFirst,
             platformScope: _session.platformScope,
+            taskPlan: _session.taskPlan.render(),
             facts: [
               if (_session.misplacedWorkflows.isNotEmpty)
                 'Workflow file(s) outside .github/workflows/ (GitHub never runs them): ${_session.misplacedWorkflows.join(', ')}',
@@ -1051,6 +1061,14 @@ class ChatController extends Notifier<ChatState> {
     } on GitHubException {
       return '(file tree unavailable; use list_files)';
     }
+  }
+
+  Future<String?> _askUser(String question, List<String> options) {
+    final q = PendingQuestion(question, options);
+    state = state.copyWith(asking: q);
+    return q.completer.future.whenComplete(() {
+      state = state.copyWith(asking: null);
+    });
   }
 
   Future<bool> _requestApproval(ApprovalRequest r) {

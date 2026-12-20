@@ -222,6 +222,9 @@ class S {
   String get thinking => _t('بيفكر...', 'Thinking...');
   String get running => _t('بينفّذ', 'Running');
   String get approveCommit => _t('وافق واعمل Commit', 'Approve & commit');
+  String get questionTitle => _t('محتاج رأيك', 'I need your input');
+  String get questionOther => _t('أو اكتب إجابة تانية', 'Or type another answer');
+  String get questionSend => _t('ابعت', 'Send');
   String get reject => _t('ارفض', 'Reject');
   String get approvalTitle => _t('مراجعة التعديلات', 'Review changes');
   String commitTo(String b) => _t('Commit على الفرع $b', 'Commit to $b');
@@ -356,6 +359,9 @@ class S {
     'get_run_status' => _t('حالة التشغيل', 'Run status'),
     'get_run_logs' => _t('لوج التشغيل', 'Run logs'),
     'remember' => _t('حفظ ملاحظة', 'Save note'),
+    'update_plan' => _t('تحديث الخطة', 'Update plan'),
+    'ask_user' => _t('سؤال ليك', 'Question for you'),
+    'revert_last_commit' => _t('التراجع عن آخر commit', 'Revert last commit'),
     _ => name,
   };
 

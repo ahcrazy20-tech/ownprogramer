@@ -389,6 +389,66 @@ class GitHubService {
     return commit['sha'] as String;
   }
 
+  /// The newest commit of [branch]: message, files it touched, and whether it
+  /// is just the commit the branch was cut from (nothing of its own).
+  Future<HeadCommitInfo> headCommitInfo(RepoRef repo, String branch) async {
+    final sha = await branchSha(repo, branch);
+    final c = await _request('GET', '${_r(repo)}/commits/$sha') as Map;
+    final files = [
+      for (final f in (c['files'] as List? ?? const []))
+        (f as Map)['filename'] as String,
+    ];
+    var base = true;
+    try {
+      final cmp = await _request(
+        'GET',
+        '${_r(repo)}/compare/${_encodeRef(repo.defaultBranch)}...${_encodeRef(branch)}',
+      ) as Map;
+      base = ((cmp['ahead_by'] as int?) ?? 0) == 0;
+    } on GitHubException {
+      base = false;
+    }
+    return HeadCommitInfo(
+      sha: sha,
+      message: ((c['commit'] as Map)['message'] as String).split('\n').first,
+      files: files,
+      isBaseCommit: base,
+    );
+  }
+
+  /// Adds a commit on [branch] whose tree equals its parent's (an undo that
+  /// keeps history). Never touches the default branch.
+  Future<String> revertHeadCommit(
+    RepoRef repo,
+    String branch,
+    String message,
+  ) async {
+    if (branch == repo.defaultBranch) throw ProtectedBranchException(branch);
+    final headSha = await branchSha(repo, branch);
+    final head = await _request('GET', '${_r(repo)}/git/commits/$headSha') as Map;
+    final parents = head['parents'] as List? ?? const [];
+    if (parents.isEmpty) throw GitHubException('Nothing to revert.');
+    final parent = await _request(
+      'GET',
+      '${_r(repo)}/git/commits/${(parents.first as Map)['sha']}',
+    ) as Map;
+    final commit = await _request(
+      'POST',
+      '${_r(repo)}/git/commits',
+      body: {
+        'message': message,
+        'tree': (parent['tree'] as Map)['sha'],
+        'parents': [headSha],
+      },
+    ) as Map;
+    await _request(
+      'PATCH',
+      '${_r(repo)}/git/refs/heads/${_encodeRef(branch)}',
+      body: {'sha': commit['sha']},
+    );
+    return commit['sha'] as String;
+  }
+
   /// Changed files (with patches) of [branch] against the default branch,
   /// as one text block capped for model input.
   Future<String> diffAgainstDefault(
@@ -974,4 +1034,17 @@ class GitHubService {
 
   String _encodeRef(String ref) =>
       ref.split('/').map(Uri.encodeComponent).join('/');
+}
+
+class HeadCommitInfo {
+  const HeadCommitInfo({
+    required this.sha,
+    required this.message,
+    required this.files,
+    required this.isBaseCommit,
+  });
+  final String sha;
+  final String message;
+  final List<String> files;
+  final bool isBaseCommit;
 }
