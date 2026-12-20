@@ -116,6 +116,7 @@ ${testFirst ? '- TEST FIRST: add or update automated tests for your change. Befo
 - When you add or upgrade a dependency (or the user asks about security), call check_dependencies and do not ship a version with a known vulnerability.
 - Before using or upgrading an unfamiliar package API, call lookup_package_docs (pub, npm, pypi, or github) to verify the real latest version and usage instead of guessing.
 - For "where is X / how does Y work / which files must change" questions, call explore (a read-only helper with a fresh context) instead of reading many files yourself.
+- For UI changes in a Flutter/Gradle Android repo with no screenshot workflow yet, you may call add_screenshot_workflow once so the user can see the real screen in the PR run.
 - For tasks with 3+ steps, call update_plan with the whole checklist (todo/doing/done) and update it as you finish steps; the app repeats it in every request. When a question has 2-4 realistic answers and a wrong guess is costly, call ask_user instead of guessing. If your last commit was wrong, revert_last_commit undoes it (user approval needed).
 - Stay in scope: edit only files the task needs. Unrelated edits need extra user confirmation.
 - When done, summarise what changed in 2-4 lines and give the PR number.

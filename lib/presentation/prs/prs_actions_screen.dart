@@ -452,6 +452,33 @@ class _PrDetailScreenState extends ConsumerState<PrDetailScreen> {
                               }
                             },
                     ),
+                  if (pr.isOpen)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.photo_camera_outlined),
+                      label: Text(s.screenshots),
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              try {
+                                final p = await gh.screenshotPreview(
+                                  widget.repo,
+                                  pr.headSha,
+                                );
+                                if (p == null) {
+                                  messenger.showSnackBar(
+                                    SnackBar(content: Text(s.noScreenshots)),
+                                  );
+                                } else {
+                                  await _open(p.runUrl);
+                                }
+                              } on AppException catch (e) {
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text(s.error(e.message))),
+                                );
+                              }
+                            },
+                    ),
                   if (pr.isOpen && widget.onAskAi != null)
                     OutlinedButton.icon(
                       icon: const Icon(Icons.rate_review_outlined),

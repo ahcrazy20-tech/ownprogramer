@@ -1169,6 +1169,8 @@ class ToolCard extends StatelessWidget {
         return '${a['path'] ?? '/'}';
       case ToolNames.think:
         return '${a['thought'] ?? ''}';
+      case ToolNames.addScreenshotWorkflow:
+        return '';
       case ToolNames.askUser:
       case ToolNames.explore:
         return '${a['question'] ?? ''}';

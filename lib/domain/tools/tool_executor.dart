@@ -10,6 +10,7 @@ import '../chat.dart';
 import '../entities.dart';
 import '../platform_scope.dart';
 import '../repomap/code_nav.dart';
+import '../screenshots.dart';
 import '../test_first.dart';
 import '../repomap/repo_map.dart';
 import '../security/dep_scan.dart';
@@ -258,6 +259,8 @@ class ToolExecutor {
       switch (call.name) {
         case ToolNames.explore:
           return await _explore(call.args);
+        case ToolNames.addScreenshotWorkflow:
+          return await _addScreenshotWorkflow(approve);
         case ToolNames.listFiles:
           return await _listFiles(call.args);
         case ToolNames.readFile:
@@ -496,6 +499,27 @@ class ToolExecutor {
     if (t.isEmpty) throw _BadArgs('"thought" is required.');
     state.log('think: ${_oneLine(t, 300)}');
     return const ToolResult('Noted. Continue with the next tool call.');
+  }
+
+  Future<ToolResult> _addScreenshotWorkflow(ApprovalHandler approve) async {
+    final branch = _checkedBranch();
+    final root = await github.listDirectory(repo, '', ref: branch);
+    final kind = ScreenshotWorkflow.kindFor(root.map((e) => e.name));
+    if (kind == null) {
+      return const ToolResult(
+        'This does not look like a Flutter or Gradle Android project (no pubspec.yaml or Gradle files in the root), so no screenshot workflow was added.',
+        isError: true,
+      );
+    }
+    return _writeFiles({
+      'commit_message': 'Add emulator screenshot workflow',
+      'files': [
+        {
+          'path': ScreenshotWorkflow.path,
+          'content': ScreenshotWorkflow.yamlFor(kind),
+        },
+      ],
+    }, approve);
   }
 
   Future<ToolResult> _explore(Map<String, dynamic> a) async {

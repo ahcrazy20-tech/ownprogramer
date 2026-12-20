@@ -38,6 +38,7 @@ class ToolNames {
   static const gitLog = 'git_log';
   static const think = 'think';
   static const explore = 'explore';
+  static const addScreenshotWorkflow = 'add_screenshot_workflow';
   static const updatePlan = 'update_plan';
   static const askUser = 'ask_user';
   static const revertLastCommit = 'revert_last_commit';
@@ -337,6 +338,14 @@ final List<ToolSpec> workerTools = [
       },
       ['question'],
     ),
+  ),
+  ToolSpec(
+    ToolNames.addScreenshotWorkflow,
+    'Add a CI workflow to the working branch that builds the Android debug APK, '
+    'runs it in an emulator and uploads screenshots of the running app to the PR '
+    'run (the user sees them from the PR screen). Works for Flutter and Gradle '
+    'Android projects. Needs the user\'s approval like any write.',
+    _obj({}),
   ),
   ToolSpec(
     ToolNames.updatePlan,
