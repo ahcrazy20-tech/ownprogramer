@@ -149,6 +149,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
         }
       } catch (_) {}
     }
+    _migrateChains();
     final fb = _p.getString('fallback_model');
     return AppSettings(
       languageCode: _p.getString('lang') ?? 'ar',
@@ -179,6 +180,28 @@ class SettingsNotifier extends Notifier<AppSettings> {
       maxDebugRounds: _p.getInt('max_debug_rounds') ?? 1,
       extraKeyRefs: _p.getStringList('extra_key_refs') ?? const [],
     );
+  }
+
+  /// One-time: put the stronger models added in this version at the front of
+  /// chains the user already saved (new installs get them from the defaults).
+  void _migrateChains() {
+    if (_p.getBool('chains_v2') ?? false) return;
+    List<String> merge(String key, List<String> add) {
+      final old = _p.getStringList(key);
+      if (old == null) return add;
+      return [...add, ...old.where((id) => !add.contains(id))];
+    }
+
+    if (_p.getStringList('leader_chain') != null) {
+      _p.setStringList(
+        'leader_chain',
+        merge('leader_chain', ['lead-glm', 'lead-nemotron-ultra']),
+      );
+    }
+    if (_p.getStringList('worker_chain') != null) {
+      _p.setStringList('worker_chain', merge('worker_chain', ['deepseek']));
+    }
+    _p.setBool('chains_v2', true);
   }
 
   void setLanguage(String code) {

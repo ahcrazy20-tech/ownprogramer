@@ -54,6 +54,8 @@ class ProviderSelector {
         }).toList();
         if (roomy.isNotEmpty) ids = roomy;
       }
+      // Big tasks read lots of code: try 1M-context models before the rest.
+      if (tier == TaskTier.hard) ids = preferLongContext(ids, s.modelById);
       if (ids.isEmpty) {
         throw LlmAuthException(
           'No worker model is ready. Add a key and pick a model in Settings.',

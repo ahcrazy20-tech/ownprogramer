@@ -76,6 +76,24 @@ class ModelConfig {
   /// openrouter.ai on 2026-12-13). They need an OpenRouter key.
   static const leaderPresets = <ModelConfig>[
     ModelConfig(
+      id: 'lead-glm',
+      label: 'Leader: GLM 5.3',
+      kind: ProviderKind.openai,
+      model: 'z-ai/glm-5.3:free',
+      keyRef: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      dailyLimit: 50,
+    ),
+    ModelConfig(
+      id: 'lead-intellect',
+      label: 'Leader: INTELLECT-4',
+      kind: ProviderKind.openai,
+      model: 'prime-intellect/intellect-4:free',
+      keyRef: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      dailyLimit: 50,
+    ),
+    ModelConfig(
       id: 'lead-muse',
       label: 'Leader: Meta Muse Ember 1.1',
       kind: ProviderKind.openai,
@@ -124,8 +142,10 @@ class ModelConfig {
 
   /// Default leader order, strongest first.
   static const defaultLeaderChain = [
-    'lead-muse',
+    'lead-glm',
     'lead-nemotron-ultra',
+    'lead-muse',
+    'lead-intellect',
     'lead-nemotron-super',
     'lead-flint',
     'lead-gemma',
@@ -133,6 +153,7 @@ class ModelConfig {
 
   /// Default worker order: reliable free models with strong tool calling first.
   static const defaultWorkerChain = [
+    'deepseek',
     'gemini-lite',
     'groq-kimi',
     'groq-llama',
@@ -265,3 +286,37 @@ int? knownRequestLimit(ModelConfig m) =>
     m.baseUrl.contains('api.groq.com') || m.baseUrl.contains('models.github.ai')
     ? 8000
     : null;
+
+/// Context window (tokens) we know of for a model, or null if unknown.
+/// Used to send big tasks to long-context models first.
+int? knownContextWindow(ModelConfig m) {
+  final id = m.model.toLowerCase();
+  if (m.kind == ProviderKind.gemini) return 1000000;
+  if (m.baseUrl.contains('api.deepseek.com')) return 1000000;
+  if (m.baseUrl.contains('openrouter.ai')) {
+    if (id.contains('glm-5') ||
+        id.contains('nemotron-3') ||
+        id.contains('intellect-4') ||
+        id.contains('muse-ember')) {
+      return 1000000;
+    }
+    if (id.contains('flint') || id.contains('gemma-4')) return 262000;
+    if (id == 'openrouter/free') return 200000;
+  }
+  if (m.baseUrl.contains('api.groq.com')) return 128000;
+  return null;
+}
+
+/// Models with at least this much context are preferred for hard tasks.
+const bigContextTokens = 200000;
+
+/// Stable-partitions [ids] so long-context models come first (order kept
+/// within each group). Models with unknown context stay in the second group.
+List<String> preferLongContext(
+  List<String> ids,
+  ModelConfig Function(String) byId,
+) {
+  bool big(String id) =>
+      (knownContextWindow(byId(id)) ?? 0) >= bigContextTokens;
+  return [...ids.where(big), ...ids.where((id) => !big(id))];
+}
