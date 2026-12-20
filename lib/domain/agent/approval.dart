@@ -27,7 +27,12 @@ class ApprovalRequest {
     required this.commitMessage,
     required this.changes,
     this.outOfScope = const [],
+    this.guardWarnings = const [],
   });
+
+  /// Safety limits the agent hit twice for the same file. The first hit makes
+  /// it retry with a smaller change; the second asks the user ("allow once").
+  final List<String> guardWarnings;
 
   /// Existing files the agent edits without having read them or the plan
   /// mentioning them (diff guard).
@@ -44,6 +49,7 @@ class ApprovalRequest {
     if (changes.any((c) => c.isDelete)) 'deletesFiles',
     if (changes.length > 10) 'manyFiles',
     if (outOfScope.isNotEmpty) 'unrelatedFiles',
+    if (guardWarnings.isNotEmpty) 'guardOverride',
     if (changes.any((c) => c.rewritesMost)) 'rewritesFile',
     if (totalAdded + totalRemoved > 500) 'largeChange',
     if (changes.any((c) => c.path.startsWith('.github/workflows/')))

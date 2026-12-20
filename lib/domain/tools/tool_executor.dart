@@ -102,6 +102,10 @@ class SessionState {
   /// The user's request is about dependencies / versions.
   bool allowDependencyChange = false;
 
+  /// Files that already hit a soft safety limit once (`path|soft`). The first hit rejects
+  /// the change so the model retries smaller; a repeat goes to the user.
+  final Set<String> guardStrikes = {};
+
   /// Every path committed in this task (to report edits that were undone).
   final Set<String> committedPaths = {};
 
@@ -647,6 +651,7 @@ class ToolExecutor {
         ? (a['commit_message'] as String).trim()
         : 'Update files';
     final changes = <FileChange>[];
+    final overwriteWarnings = <String>[];
     for (final item in raw) {
       if (item is! Map ||
           item['path'] is! String ||
@@ -665,17 +670,25 @@ class ToolExecutor {
           old.text != content &&
           !state.allowLargeChange &&
           lineCount(old.text) > maxRewriteLines) {
-        return ToolResult(
+        final rejected = _softGuard(
+          '$path|soft',
           'Rejected: "$path" already exists (${lineCount(old.text)} lines) and '
           'create_or_update_files would overwrite all of it. Use edit_file with '
           'small old_text/new_text patches instead. Only new files or tiny files '
           'may be written whole.',
-          isError: true,
+          overwriteWarnings,
         );
+        if (rejected != null) return ToolResult(rejected, isError: true);
       }
       changes.add(FileChange(path: path, oldText: old?.text, newText: content));
     }
-    return _commitChanges(branch, changes, message, approve);
+    return _commitChanges(
+      branch,
+      changes,
+      message,
+      approve,
+      warnings: overwriteWarnings,
+    );
   }
 
   /// Lines above which an existing file may not be overwritten whole.
@@ -750,14 +763,25 @@ class ToolExecutor {
     return _commitChanges(branch, changes, message, approve);
   }
 
+  /// First time a soft limit fires it returns [message] (reject, the model
+  /// usually fixes it). A repeat for the same file adds it to [warnings] so the
+  /// user can allow it once on the approval card.
+  String? _softGuard(String key, String message, List<String> warnings) {
+    if (state.guardStrikes.add(key)) return message;
+    warnings.add(message);
+    return null;
+  }
+
   /// Shared pipeline: secret scan, no-op check, size / deletion / removed
   /// symbol guards, approval, commit.
   Future<ToolResult> _commitChanges(
     String branch,
     List<FileChange> changes,
     String message,
-    ApprovalHandler approve,
-  ) async {
+    ApprovalHandler approve, {
+    List<String> warnings = const [],
+  }) async {
+    final guardWarnings = [...warnings];
     final findings = <SecretFinding>[];
     for (final c in changes) {
       if (c.newText != null) findings.addAll(SecretScanner.scan(c.path, c.newText!));
@@ -778,13 +802,13 @@ class ToolExecutor {
         final o = c.oldText;
         if (o == null || c.newText == null || o == c.newText) continue;
         if (lineCount(o) >= 40 && removedRatio(o, c.diff) > maxRemovedRatio) {
-          return ToolResult(
-            'Rejected: this change removes ${c.diff.removed} of ${lineCount(o)} '
-            'lines of "${c.path}" (over ${(maxRemovedRatio * 100).round()}%). '
-            'That is too much for a small task. Make a smaller patch with edit_file '
-            'that keeps the existing code.',
-            isError: true,
-          );
+          final msg =
+              'Rejected: this change removes ${c.diff.removed} of ${lineCount(o)} '
+              'lines of "${c.path}" (over ${(maxRemovedRatio * 100).round()}%). '
+              'That is too much for a small task. Make a smaller patch with edit_file '
+              'that keeps the existing code.';
+          final rejected = _softGuard('${c.path}|soft', msg, guardWarnings);
+          if (rejected != null) return ToolResult(rejected, isError: true);
         }
       }
     }
@@ -819,7 +843,10 @@ class ToolExecutor {
         userAsked: state.allowDependencyChange || state.allowLargeChange,
         isNewFile: c.oldText == null,
       );
-      if (dep != null) return ToolResult(dep, isError: true);
+      if (dep != null) {
+        final rejected = _softGuard('${c.path}|soft', dep, guardWarnings);
+        if (rejected != null) return ToolResult(rejected, isError: true);
+      }
       final check = versionExists;
       if (check != null) {
         final oldDeps = c.oldText == null
@@ -858,6 +885,7 @@ class ToolExecutor {
       commitMessage: message,
       changes: changes,
       outOfScope: outOfScope,
+      guardWarnings: guardWarnings,
     );
     final approved = await approve(request);
     _logApproval(request, approved);

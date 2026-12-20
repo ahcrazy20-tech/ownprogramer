@@ -83,6 +83,17 @@ class _ApprovalCardState extends State<ApprovalCard> {
                         '• ${s.reason(k)}',
                         style: TextStyle(color: scheme.onErrorContainer),
                       ),
+                    for (final w in r.guardWarnings)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          w,
+                          style: TextStyle(
+                            color: scheme.onErrorContainer,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
                     if (r.outOfScope.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(

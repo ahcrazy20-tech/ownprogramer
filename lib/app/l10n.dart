@@ -237,6 +237,10 @@ class S {
       'بيعدّل ملفات ما قراهاش ولا في الخطة',
       'Edits files it never read or planned',
     ),
+    'guardOverride' => _t(
+      'حد أمان اتخطّى: وافق بس لو انت عايزه',
+      'A safety limit was exceeded: approve only if you want this',
+    ),
     'rewritesFile' => _t('بيعيد كتابة معظم ملف', 'Rewrites most of a file'),
     'touchesWorkflows' => _t(
       'بيعدّل ملفات CI/Actions',

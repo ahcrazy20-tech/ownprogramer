@@ -9,7 +9,7 @@ class TaskClassifier {
     caseSensitive: false,
   );
   static final _hardWords = RegExp(
-    r'(refactor|architecture|migrate|redesign|entire|whole|all files|multiple|security|performance|database|from scratch|اعادة هيكلة|إعادة هيكلة|هيكلة|كل الملفات|كامل|بالكامل|من الصفر|امان|أمان|اداء|أداء|قاعدة بيانات|شاشات|ميزة جديدة|feature)',
+    r'(refactor|architecture|migrate|redesign|entire|whole|all files|multiple|security|performance|database|from scratch|اعادة هيكلة|إعادة هيكلة|هيكلة|كل الملفات|كامل|بالكامل|من الصفر|امان|أمان|اداء|أداء|قاعدة بيانات|شاشات|ميزة جديدة|feature|\bport(ing)?\b|new app|android version|تطبيق جديد|نسخة (اندرويد|أندرويد|ايفون|آيفون)|ترحيل|نقل (المشروع|التطبيق))',
     caseSensitive: false,
   );
 
