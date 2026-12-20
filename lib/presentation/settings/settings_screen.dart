@@ -12,6 +12,7 @@ import '../common/model_picker.dart';
 import 'routing_screen.dart';
 import 'usage_screen.dart';
 import '../common/update_flow.dart';
+import 'mcp_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -113,6 +114,14 @@ class SettingsScreen extends ConsumerWidget {
             ),
             trailing: const Icon(Icons.edit_outlined),
             onTap: () => _editBudget(context, n, st.tokenBudget),
+          ),
+          ListTile(
+            leading: const Icon(Icons.extension_outlined),
+            title: Text(s.mcpTitle),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const McpScreen())),
           ),
           const Divider(),
           _Header(s.usage),

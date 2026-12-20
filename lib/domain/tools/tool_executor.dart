@@ -174,12 +174,17 @@ class ToolExecutor {
     this.saveSourceIndex,
     this.askUser,
     this.explore,
+    this.mcpCall,
     this.readOnly = false,
   });
 
   /// Runs a read-only investigation in a fresh context and returns its
   /// findings (see the `explore` tool).
   final Future<String> Function(String question, List<String> paths)? explore;
+
+  /// Runs a tool of an external MCP server (`mcp__server__tool`). Its result
+  /// is already wrapped as untrusted data.
+  final Future<ToolResult> Function(ToolCall call)? mcpCall;
 
   /// Only [ToolNames.readOnly] tools run (explorer sub-agent).
   final bool readOnly;
@@ -316,6 +321,8 @@ class ToolExecutor {
         case ToolNames.revertLastCommit:
           return await _revertLastCommit(call.args, approve);
         default:
+          final mcp = mcpCall;
+          if (mcp != null && call.name.startsWith('mcp__')) return await mcp(call);
           return ToolResult('Unknown tool "${call.name}".', isError: true);
       }
     } on _BadArgs catch (e) {

@@ -622,4 +622,24 @@ class S {
     'This removes all stored keys from this device. Sure?',
   );
   String get about => _t('عن التطبيق', 'About');
+
+  // MCP
+  String get mcpTitle => _t('أدوات خارجية (MCP)', 'External tools (MCP)');
+  String get mcpIntro => _t(
+    'وصّل سيرفرات MCP على النت (دوكيومنتيشن، بحث، GitHub...) وأدواتها تبقى متاحة للموديل. السيرفرات اللي على الإنترنت بس. أي أداة مش للقراءة بس بتسألك قبل ما تشتغل، ونتايجها بتتعامل كبيانات مش أوامر.',
+    'Connect online MCP servers (docs, search, GitHub...) and the model can use their tools. Remote servers only. Tools that are not read-only ask you first, and results are treated as data, never as instructions.',
+  );
+  String get mcpAdd => _t('إضافة سيرفر', 'Add server');
+  String get mcpPresets => _t('جاهزة', 'Presets');
+  String get mcpCustom => _t('سيرفر مخصص', 'Custom server');
+  String get mcpName => _t('الاسم', 'Name');
+  String get mcpUrl => _t('رابط السيرفر (https)', 'Server URL (https)');
+  String get mcpKeyHeader => _t('اسم الهيدر بتاع المفتاح', 'Key header name');
+  String get mcpKeyOptional => _t('المفتاح (اختياري)', 'Key (optional)');
+  String get mcpBadUrl => _t('الرابط لازم يبدأ بـ https://', 'URL must start with https://');
+  String get mcpTest => _t('اختبار واكتشاف الأدوات', 'Test & discover tools');
+  String get mcpTesting => _t('بيتصل...', 'Connecting...');
+  String mcpTools(int n) => _t('$n أداة', '$n tools');
+  String get mcpDelete => _t('حذف', 'Delete');
+  String get mcpNone => _t('مفيش سيرفرات لسه', 'No servers yet');
 }
