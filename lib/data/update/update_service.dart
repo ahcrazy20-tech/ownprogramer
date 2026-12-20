@@ -64,7 +64,10 @@ class UpdateService {
     }
   }
 
-  Future<File> download(UpdateInfo info, void Function(double) onProgress) async {
+  Future<File> download(
+    UpdateInfo info,
+    void Function(double) onProgress,
+  ) async {
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/repopilot-${info.build}.apk');
     try {
@@ -84,8 +87,10 @@ class UpdateService {
 
   /// Hands the APK to Android's package installer.
   Future<void> install(File apk) async {
-    final r = await OpenFilex.open(apk.path,
-        type: 'application/vnd.android.package-archive');
+    final r = await OpenFilex.open(
+      apk.path,
+      type: 'application/vnd.android.package-archive',
+    );
     if (r.type != ResultType.done) {
       throw AppException('Could not open installer: ${r.message}');
     }

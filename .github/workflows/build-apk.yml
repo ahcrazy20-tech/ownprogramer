@@ -5,17 +5,33 @@ on:
     branches: [main, 'claude/**']
   pull_request:
   workflow_dispatch:
+  # Every 5 days, touch the signing-key cache so GitHub does not evict it
+  # after 7 days of inactivity.
+  schedule:
+    - cron: '0 6 */5 * *'
 
-# contents:write lets the job create the GitHub Release on main.
+# Read-only by default; only the release job gets contents: write.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
+  keep_signing_cache:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Touch signing key cache
+        uses: actions/cache@v4
+        with:
+          path: .signing
+          key: repopilot-signing-key-v1
+
   build:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -41,9 +57,7 @@ jobs:
         run: flutter test
 
       # Signing key: repo secrets if present, otherwise a key generated once and
-      # kept in the Actions cache (so in-app updates keep installing over old
-      # builds without any setup). If the cache is ever evicted, a new key is
-      # generated and the app must be reinstalled once.
+      # kept in the Actions cache (kept alive every 5 days by keep_signing_cache).
       - name: Restore generated signing key
         id: kscache
         uses: actions/cache@v4
@@ -80,11 +94,19 @@ jobs:
       # The run number doubles as the build number: the in-app updater compares
       # it with the number in the latest release tag (v1.0.<run number>).
       - name: Build release APK
-        run: >
-          flutter build apk --release
-          --target-platform android-arm64
-          --build-number ${{ github.run_number }}
-          --build-name 1.0.${{ github.run_number }}
+        # Maven/Gradle plugin downloads sometimes fail with HTTP 429: retry.
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --release \
+                --target-platform android-arm64 \
+                --build-number ${{ github.run_number }} \
+                --build-name 1.0.${{ github.run_number }}; then
+              exit 0
+            fi
+            echo "Build attempt $attempt failed; retrying in 45s"
+            sleep 45
+          done
+          exit 1
 
       - name: Name the APK
         run: cp build/app/outputs/flutter-apk/app-release.apk repopilot.apk
@@ -95,11 +117,24 @@ jobs:
           path: repopilot.apk
           retention-days: 30
 
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: repopilot-apk
+          path: .
+
       - name: Publish GitHub Release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "v1.0.${{ github.run_number }}" repopilot.apk
+          --repo "${{ github.repository }}"
+          --target "${{ github.sha }}"
           --title "RepoPilot 1.0.${{ github.run_number }}"
           --generate-notes --latest

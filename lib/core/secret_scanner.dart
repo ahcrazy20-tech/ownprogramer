@@ -10,7 +10,9 @@ class SecretFinding {
 
 class SecretScanner {
   static final _rules = <String, RegExp>{
-    'GitHub token': RegExp(r'(github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})'),
+    'GitHub token': RegExp(
+      r'(github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})',
+    ),
     'Google API key': RegExp(r'AIza[0-9A-Za-z_\-]{30,}'),
     'xAI key': RegExp(r'xai-[A-Za-z0-9]{20,}'),
     'OpenAI-style key': RegExp(r'\bsk-[A-Za-z0-9_\-]{20,}'),

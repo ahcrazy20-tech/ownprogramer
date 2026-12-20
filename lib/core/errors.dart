@@ -21,7 +21,7 @@ class GitHubNotFoundException extends GitHubException {
 
 class RateLimitException extends GitHubException {
   RateLimitException(super.message, {this.resetAt, this.retryAfter})
-      : super(statusCode: 429);
+    : super(statusCode: 429);
   final DateTime? resetAt;
   final Duration? retryAfter;
 }
@@ -29,8 +29,10 @@ class RateLimitException extends GitHubException {
 /// Thrown when something tries to write to the default branch.
 class ProtectedBranchException extends AppException {
   ProtectedBranchException(String branch)
-      : super('Refusing to write to protected branch "$branch". '
-            'Create an ai/<task> branch first.');
+    : super(
+        'Refusing to write to protected branch "$branch". '
+        'Create an ai/<task> branch first.',
+      );
 }
 
 class LlmException extends AppException {
@@ -46,4 +48,19 @@ class QuotaException extends LlmException {
 
 class LlmAuthException extends LlmException {
   LlmAuthException(super.message) : super(statusCode: 401);
+}
+
+/// The request is bigger than the model/provider accepts (HTTP 413, or a
+/// per-minute token limit lower than the request itself). Retrying the same
+/// request can never work: it must be shrunk or sent to another model.
+class ContextTooLargeException extends LlmException {
+  ContextTooLargeException(super.message, {this.limitTokens, this.requestedTokens})
+      : super(statusCode: 413);
+  final int? limitTokens;
+  final int? requestedTokens;
+}
+
+/// Connection dropped or timed out while talking to an AI provider.
+class LlmNetworkException extends LlmException {
+  LlmNetworkException(super.message);
 }

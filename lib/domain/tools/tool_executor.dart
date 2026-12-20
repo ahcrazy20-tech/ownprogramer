@@ -1,11 +1,22 @@
 import 'dart:async';
 
 import '../../core/errors.dart';
+import '../../core/log_errors.dart';
 import '../../core/secret_scanner.dart';
 import '../../data/github/github_service.dart';
 import '../agent/approval.dart';
+import '../agent/task_plan.dart';
 import '../chat.dart';
 import '../entities.dart';
+import '../platform_scope.dart';
+import '../repomap/code_nav.dart';
+import '../screenshots.dart';
+import '../test_first.dart';
+import '../repomap/repo_map.dart';
+import '../security/dep_scan.dart';
+import '../pr_claims.dart';
+import '../supervisor/supervisor.dart';
+import 'edit_guards.dart';
 import 'tool_defs.dart';
 
 /// Mutable per-conversation state shared by tool calls.
@@ -13,7 +24,125 @@ class SessionState {
   String? workingBranch;
   int? openPrNumber;
   int failedRunObservations = 0;
+
+  /// Incremented for every user message; reads are only de-duplicated within
+  /// one turn (older results get shortened in later turns).
+  int turn = 0;
+
+  /// Commits made by the worker in the current turn (drives leader review).
+  int commitsThisTurn = 0;
+
+  /// Paths the agent has looked at or written (diff-guard scope).
+  final Set<String> seenPaths = {};
+
+  /// Marks files already read or written (e.g. restored from a saved chat).
+  void markSeen(String path) => seenPaths.add(normalizePath(path));
+
+  /// Rebuilds the diff-guard scope from a saved transcript, so files the agent
+  /// read or wrote before an app restart are not reported as "never read".
+  void seedFromHistory(List<ChatMessage> history) {
+    for (final m in history) {
+      for (final c in m.toolCalls) {
+        final p = c.args['path'];
+        if (p is String) markSeen(p);
+        final files = c.args['files'];
+        if (files is List) {
+          for (final f in files) {
+            if (f is Map && f['path'] is String) markSeen(f['path'] as String);
+          }
+        }
+      }
+    }
+  }
+
+  /// The leader's plan for this turn (paths it mentions are in scope).
+  String plan = '';
+
+  /// Log of what the agent did (for the Claude supervisor): tool calls,
+  /// approvals, guard warnings, model switches.
+  final List<String> trace = [];
+
+  /// A risky approval (guard warning) was shown this turn.
+  bool riskyThisTurn = false;
+
+  /// Put a collapsed trace section into the PR body when opening a PR.
+  bool attachTrace = true;
+
+  void log(String event) {
+    trace.add('[t$turn] $event');
+    if (trace.length > 400) trace.removeRange(0, trace.length - 400);
+  }
+
+  /// The task is a new app, a big feature or an explicit rewrite: large
+  /// changes to existing files are expected (new files are never limited).
+  bool allowLargeChange = false;
+
+  /// Platform the user limited the task to ("Android only"). CI of other
+  /// platforms is ignored by the build gate, the checks and the reports.
+  PlatformScope platformScope = PlatformScope.any;
+
+  /// Times the gate refused a PR because no CI exists for [platformScope].
+  int scopeGateRefusals = 0;
+
+  /// Workflow files outside `.github/workflows/` (never run by GitHub).
+  List<String> misplacedWorkflows = const [];
+
+  /// The PR text was already checked against the diff once.
+  bool claimsChecked = false;
+
+  /// edit_file calls that failed (old_text not found / ambiguous), by path.
+  /// Cleared when a later edit of the same file succeeds.
+  final Map<String, String> failedEdits = {};
+
+  /// Text of files committed in this task (so new identifiers they define
+  /// are known to the undefined-identifier check).
+  final Map<String, String> writtenTexts = {};
+
+  /// First real errors of the latest failing CI run seen (log facts).
+  String ciErrors = '';
+
+  /// The user's request is about dependencies / versions.
+  bool allowDependencyChange = false;
+
+  /// Files that already hit a soft safety limit once (`path|soft`). The first hit rejects
+  /// the change so the model retries smaller; a repeat goes to the user.
+  final Set<String> guardStrikes = {};
+
+  /// Every path committed in this task (to report edits that were undone).
+  final Set<String> committedPaths = {};
+
+  /// Verification line for the PR body / final report, set by the build gate.
+  String verification = '';
+
+  /// Set when the default branch already fails CI (text: what fails). A
+  /// failing branch with the same failure is not blamed on the change.
+  String? baselineBroken;
+
+  /// Times the build gate refused a PR because CI failed on the branch.
+  int gateFailures = 0;
+
+  /// Bug fix in a repo with tests: the PR needs a test file in its commits.
+  bool requireTest = false;
+  bool testGateShown = false;
+
+  /// Require CI to pass before open_pull_request.
+  bool testFirst = false;
+  bool ciHintGiven = false;
+
+  /// Source texts for find_references / go_to_definition, per ref.
+  Map<String, String>? sourceCache;
+  String? sourceCacheRef;
+
+  /// The worker's own checklist (update_plan), repeated in every request.
+  final TaskPlan taskPlan = TaskPlan();
+
+  /// Keys of files already read in this turn, cleared on every commit.
+  final Set<String> readThisTurn = {};
 }
+
+/// Same path form the executor uses for writes (no leading slash, forward slashes).
+String normalizePath(String path) =>
+    path.trim().replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '').replaceFirst(RegExp(r'^\./'), '');
 
 abstract class NotesStore {
   Future<String> read(String repoFullName);
@@ -35,10 +164,44 @@ class ToolExecutor {
     required this.state,
     required this.notes,
     this.maxAutoFixAttempts = 3,
-    this.maxFileChars = 20000,
+    this.maxFileChars = 15000,
     this.maxListEntries = 150,
     this.pollInterval = const Duration(seconds: 4),
+    this.versionExists,
+    this.vulnScan,
+    this.lookupDocs,
+    this.loadSourceIndex,
+    this.saveSourceIndex,
+    this.askUser,
+    this.explore,
+    this.readOnly = false,
   });
+
+  /// Runs a read-only investigation in a fresh context and returns its
+  /// findings (see the `explore` tool).
+  final Future<String> Function(String question, List<String> paths)? explore;
+
+  /// Only [ToolNames.readOnly] tools run (explorer sub-agent).
+  final bool readOnly;
+
+  /// Shows a question with options to the user; returns the answer (null =
+  /// the user dismissed it or stopped the task).
+  final Future<String?> Function(String question, List<String> options)?
+  askUser;
+
+  /// Looks up vulnerabilities (null result = offline).
+  final Future<List<VulnFinding>?> Function(List<Dep> deps)? vulnScan;
+
+  /// Checks a dependency version in public registries (null = offline).
+  final Future<bool?> Function(DepRef dep)? versionExists;
+
+  /// Fetches live docs / latest version from pub.dev, npm, PyPI, or GitHub.
+  final Future<String> Function(String ecosystem, String name)? lookupDocs;
+
+  /// Persistent disk cache callbacks for the source navigation index.
+  final Future<Map<String, String>?> Function(String sha)? loadSourceIndex;
+  final Future<void> Function(String sha, Map<String, String> files)?
+  saveSourceIndex;
 
   final GitHubService github;
   final RepoRef repo;
@@ -52,21 +215,70 @@ class ToolExecutor {
   static final _branchSlug = RegExp(r'[^a-z0-9\-]+');
 
   Future<ToolResult> execute(ToolCall call, ApprovalHandler approve) async {
+    final r = await _run(call, approve);
+    state.log(
+      '${call.name}(${_argSummary(call.args)}) -> '
+      '${r.isError ? 'ERROR: ${_oneLine(r.content, 160)}' : 'ok'}',
+    );
+    return r;
+  }
+
+  static String _oneLine(String s, int max) {
+    final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return t.length > max ? '${t.substring(0, max)}…' : t;
+  }
+
+  static String _argSummary(Map<String, dynamic> a) {
+    final files = a['files'];
+    if (files is List) {
+      return files
+          .map((f) => f is Map ? '${f['path']}' : '?')
+          .take(8)
+          .join(', ');
+    }
+    for (final k in ['path', 'query', 'name', 'title', 'workflow', 'run_id']) {
+      if (a[k] != null) return _oneLine('${a[k]}', 80);
+    }
+    return '';
+  }
+
+  Future<ToolResult> _run(ToolCall call, ApprovalHandler approve) async {
     if (call.args.containsKey('_parse_error')) {
       return const ToolResult(
-          'Tool arguments were not valid JSON. Retry with a valid JSON object.',
-          isError: true);
+        'Tool arguments were not valid JSON. Retry with a valid JSON object.',
+        isError: true,
+      );
+    }
+    if (readOnly && !ToolNames.readOnly.contains(call.name)) {
+      return ToolResult(
+        'Tool "${call.name}" is not available here: this helper is read-only.',
+        isError: true,
+      );
     }
     try {
       switch (call.name) {
+        case ToolNames.explore:
+          return await _explore(call.args);
+        case ToolNames.addScreenshotWorkflow:
+          return await _addScreenshotWorkflow(approve);
         case ToolNames.listFiles:
           return await _listFiles(call.args);
         case ToolNames.readFile:
           return await _readFile(call.args);
         case ToolNames.searchCode:
           return await _search(call.args);
+        case ToolNames.findReferences:
+          return await _navigate(call.args, references: true);
+        case ToolNames.goToDefinition:
+          return await _navigate(call.args, references: false);
+        case ToolNames.checkDependencies:
+          return await _checkDependencies();
+        case ToolNames.lookupPackageDocs:
+          return await _lookupDocs(call.args);
         case ToolNames.createOrUpdateFiles:
           return await _writeFiles(call.args, approve);
+        case ToolNames.editFile:
+          return await _editFile(call.args, approve);
         case ToolNames.deleteFile:
           return await _deleteFile(call.args, approve);
         case ToolNames.createBranch:
@@ -83,6 +295,26 @@ class ToolExecutor {
           return await _runLogs(call.args);
         case ToolNames.remember:
           return await _remember(call.args);
+        case ToolNames.checkBranchCi:
+          return await _checkCi(call.args);
+        case ToolNames.readFiles:
+          return await _readFiles(call.args);
+        case ToolNames.fileOutline:
+          return await _fileOutline(call.args);
+        case ToolNames.getPrDiff:
+          return await _prDiff(call.args);
+        case ToolNames.listPrComments:
+          return await _prComments(call.args);
+        case ToolNames.gitLog:
+          return await _gitLog(call.args);
+        case ToolNames.think:
+          return _think(call.args);
+        case ToolNames.updatePlan:
+          return _updatePlan(call.args);
+        case ToolNames.askUser:
+          return await _askUser(call.args);
+        case ToolNames.revertLastCommit:
+          return await _revertLastCommit(call.args, approve);
         default:
           return ToolResult('Unknown tool "${call.name}".', isError: true);
       }
@@ -116,19 +348,299 @@ class ToolExecutor {
   Future<ToolResult> _listFiles(Map<String, dynamic> a) async {
     final path = (a['path'] as String?) ?? '';
     final entries = await github.listDirectory(repo, path, ref: _ref);
-    final shown = entries.take(maxListEntries).map((e) => e.isDir ? '${e.path}/' : e.path);
+    final shown = entries
+        .take(maxListEntries)
+        .map((e) => e.isDir ? '${e.path}/' : e.path);
     final extra = entries.length > maxListEntries
         ? '\n... ${entries.length - maxListEntries} more entries'
         : '';
-    return ToolResult(entries.isEmpty ? '(empty directory)' : shown.join('\n') + extra);
+    return ToolResult(
+      entries.isEmpty ? '(empty directory)' : shown.join('\n') + extra,
+    );
   }
 
   Future<ToolResult> _readFile(Map<String, dynamic> a) async {
     final path = _reqStr(a, 'path');
-    final f = await github.readFile(repo, path, ref: _ref, maxChars: maxFileChars);
-    return ToolResult(f.truncated
-        ? '${f.text}\n\n[truncated at $maxFileChars characters]'
-        : f.text);
+    final start = _optInt(a, 'start_line');
+    final end = _optInt(a, 'end_line');
+    state.markSeen(path);
+    final key = '${state.turn}|$_ref|$path|${start ?? ''}-${end ?? ''}';
+    if (!state.readThisTurn.add(key)) {
+      return ToolResult(
+        'You already read "$path"${start != null || end != null ? ' (same range)' : ''} '
+        'earlier in this turn and it has not changed. Use the earlier result '
+        'instead of reading it again.',
+      );
+    }
+    final ranged = start != null || end != null;
+    final f = await github.readFile(
+      repo,
+      path,
+      ref: _ref,
+      maxChars: ranged ? 2000000 : maxFileChars,
+    );
+    if (!ranged) {
+      return ToolResult(
+        f.truncated
+            ? '${f.text}\n\n[truncated at $maxFileChars characters; use start_line/end_line to read other parts]'
+            : f.text,
+      );
+    }
+    final lines = f.text.split('\n');
+    final from = ((start ?? 1) - 1).clamp(0, lines.length);
+    final to = (end ?? lines.length).clamp(from, lines.length);
+    var out = lines.sublist(from, to).join('\n');
+    if (out.length > maxFileChars) {
+      out = '${out.substring(0, maxFileChars)}\n[range truncated]';
+    }
+    return ToolResult('[lines ${from + 1}-$to of ${lines.length}]\n$out');
+  }
+
+  static const _perFileChars = 6000;
+
+  Future<ToolResult> _readFiles(Map<String, dynamic> a) async {
+    final raw = a['paths'];
+    final paths = raw is List
+        ? [for (final p in raw) if (p is String && p.trim().isNotEmpty) p.trim()]
+        : <String>[];
+    if (paths.isEmpty) throw _BadArgs('paths must be a non-empty list');
+    final out = StringBuffer();
+    for (final p in paths.take(6)) {
+      out.writeln('=== $p ===');
+      try {
+        state.markSeen(p);
+        final f = await github.readFile(repo, p, ref: _ref, maxChars: 200000);
+        out.writeln(
+          f.text.length > _perFileChars
+              ? '${f.text.substring(0, _perFileChars)}\n[cut at $_perFileChars chars; use read_file with start_line/end_line]'
+              : f.text,
+        );
+      } on AppException catch (e) {
+        out.writeln('(error: ${e.message})');
+      }
+    }
+    if (paths.length > 6) {
+      out.writeln('(only the first 6 of ${paths.length} files were read)');
+    }
+    return ToolResult(out.toString());
+  }
+
+  static final _declaration = RegExp(
+    r'^\s*(?:(?:export|public|private|protected|internal|abstract|sealed|final|static|async|override|data|open|suspend|pub)\s+)*'
+    r'(?:class|enum|mixin|extension|interface|struct|object|trait|fun|def|function|func|fn|type)\s+\w+',
+  );
+  static final _notDecl = RegExp(r'^(else|return|new|throw|await|yield)\b');
+  static final _method = RegExp(
+    r'^ {0,4}(?:static\s+)?[A-Za-z_][\w<>?,\[\]\s]*\s+\w+\s*\([^;]*\)\s*(?:async\s*)?(?:\{|=>)\s*',
+  );
+
+  Future<ToolResult> _fileOutline(Map<String, dynamic> a) async {
+    final path = _reqStr(a, 'path');
+    state.markSeen(path);
+    final f = await github.readFile(repo, path, ref: _ref, maxChars: 2000000);
+    final lines = f.text.split('\n');
+    final out = <String>[];
+    for (var i = 0; i < lines.length && out.length < 150; i++) {
+      final l = lines[i];
+      final t = l.trim();
+      if (t.startsWith('//') || t.startsWith('*') || _notDecl.hasMatch(t)) continue;
+      if (_declaration.hasMatch(l) || _method.hasMatch(l)) {
+        out.add('${i + 1}: ${_oneLine(l.trim(), 110)}');
+      }
+    }
+    if (out.isEmpty) {
+      return ToolResult('No declarations found in $path (${lines.length} lines).');
+    }
+    return ToolResult('$path (${lines.length} lines)\n${out.join('\n')}');
+  }
+
+  int _prNumber(Map<String, dynamic> a) {
+    final n = _optInt(a, 'number') ?? state.openPrNumber;
+    if (n == null) throw _BadArgs('no pull request number (none opened in this chat yet)');
+    return n;
+  }
+
+  Future<ToolResult> _prDiff(Map<String, dynamic> a) async {
+    final n = _prNumber(a);
+    final files = await github.pullRequestFiles(repo, n);
+    if (files.isEmpty) return ToolResult('PR #$n has no changed files.');
+    final out = StringBuffer('PR #$n: ${files.length} files\n');
+    for (final f in files) {
+      out.writeln('--- ${f.path} (${f.status}, +${f.additions} -${f.deletions})');
+      final p = f.patch ?? '(no patch: binary or too large)';
+      out.writeln(p.length > 3000 ? '${p.substring(0, 3000)}\n[patch cut]' : p);
+      if (out.length > 20000) {
+        out.writeln('[output cut; remaining files not shown]');
+        break;
+      }
+    }
+    return ToolResult(out.toString());
+  }
+
+  Future<ToolResult> _prComments(Map<String, dynamic> a) async {
+    final n = _prNumber(a);
+    final notes = await github.listReviewNotes(repo, n);
+    final talk = await github.listIssueComments(repo, n);
+    final out = StringBuffer();
+    for (final c in notes) {
+      final where = c.path == null ? '' : ' [${c.path}${c.line == null ? '' : ':${c.line}'}]';
+      out.writeln('review ${c.author}$where: ${_oneLine(c.text, 400)}');
+    }
+    for (final c in talk) {
+      out.writeln('comment ${c.$1}: ${_oneLine(c.$2, 400)}');
+    }
+    return ToolResult(out.isEmpty ? 'No comments on PR #$n.' : out.toString());
+  }
+
+  /// Scratchpad: lets the model reason before acting. Nothing is changed; the
+  /// thought is kept in the run trace so the user can review it.
+  ToolResult _think(Map<String, dynamic> a) {
+    final t = (a['thought'] as String?)?.trim() ?? '';
+    if (t.isEmpty) throw _BadArgs('"thought" is required.');
+    state.log('think: ${_oneLine(t, 300)}');
+    return const ToolResult('Noted. Continue with the next tool call.');
+  }
+
+  Future<ToolResult> _addScreenshotWorkflow(ApprovalHandler approve) async {
+    final branch = _checkedBranch();
+    final root = await github.listDirectory(repo, '', ref: branch);
+    final kind = ScreenshotWorkflow.kindFor(root.map((e) => e.name));
+    if (kind == null) {
+      return const ToolResult(
+        'This does not look like a Flutter or Gradle Android project (no pubspec.yaml or Gradle files in the root), so no screenshot workflow was added.',
+        isError: true,
+      );
+    }
+    return _writeFiles({
+      'commit_message': 'Add emulator screenshot workflow',
+      'files': [
+        {
+          'path': ScreenshotWorkflow.path,
+          'content': ScreenshotWorkflow.yamlFor(kind),
+        },
+      ],
+    }, approve);
+  }
+
+  Future<ToolResult> _explore(Map<String, dynamic> a) async {
+    final q = _reqStr(a, 'question').trim();
+    final paths = <String>[
+      if (a['paths'] is List)
+        for (final p in a['paths'] as List)
+          if ('$p'.trim().isNotEmpty) '$p'.trim(),
+    ].take(8).toList();
+    final run = explore;
+    if (run == null) {
+      return const ToolResult(
+        'explore is not available here. Read the files yourself.',
+        isError: true,
+      );
+    }
+    final answer = (await run(q, paths)).trim();
+    state.log('explore: ${_oneLine(q, 100)} -> ${answer.length} chars');
+    return ToolResult(
+      answer.isEmpty
+          ? 'The helper found nothing conclusive. Read the files yourself.'
+          : answer.length > 4000
+          ? '${answer.substring(0, 4000)}\n… (cut)'
+          : answer,
+    );
+  }
+
+  ToolResult _updatePlan(Map<String, dynamic> a) {
+    try {
+      state.taskPlan.update(a['items']);
+    } on FormatException catch (e) {
+      throw _BadArgs(e.message);
+    }
+    return ToolResult('Plan saved:\n${state.taskPlan.render()}');
+  }
+
+  Future<ToolResult> _askUser(Map<String, dynamic> a) async {
+    final q = _reqStr(a, 'question').trim();
+    final raw = a['options'];
+    final options = <String>[
+      if (raw is List)
+        for (final o in raw)
+          if ('$o'.trim().isNotEmpty) '$o'.trim(),
+    ].take(4).toList();
+    if (options.length < 2) {
+      throw _BadArgs('"options" needs 2-4 non-empty strings.');
+    }
+    final ask = askUser;
+    if (ask == null) {
+      return const ToolResult(
+        'The user cannot be asked here. Pick the most likely option, say which one you chose, and continue.',
+        isError: true,
+      );
+    }
+    final answer = await ask(q, options);
+    if (answer == null || answer.trim().isEmpty) {
+      state.log('ask_user: no answer');
+      return const ToolResult(
+        'The user did not answer. Pick the safest option, say which one, and continue.',
+      );
+    }
+    state.log('ask_user: ${_oneLine(q, 120)} -> ${_oneLine(answer, 80)}');
+    return ToolResult('User answered: ${answer.trim()}');
+  }
+
+  /// Adds a commit that restores the parent's tree on the working ai/ branch.
+  Future<ToolResult> _revertLastCommit(
+    Map<String, dynamic> a,
+    ApprovalHandler approve,
+  ) async {
+    final reason = _reqStr(a, 'reason');
+    final branch = state.workingBranch;
+    if (branch == null || !branch.startsWith('ai/')) {
+      return const ToolResult(
+        'There is no ai/ working branch in this chat to revert.',
+        isError: true,
+      );
+    }
+    final info = await github.headCommitInfo(repo, branch);
+    if (info.isBaseCommit) {
+      return const ToolResult(
+        'The branch has no commit of its own to revert.',
+        isError: true,
+      );
+    }
+    final message = 'Revert "${_oneLine(info.message, 70)}"';
+    final ok = await approve(
+      ApprovalRequest(
+        branch: branch,
+        commitMessage: '$message ($reason)',
+        changes: [
+          for (final f in info.files) FileChange(path: f, oldText: '', newText: ''),
+        ],
+      ),
+    );
+    if (!ok) {
+      return const ToolResult(
+        'The user rejected the revert. Do not retry it.',
+        isError: true,
+      );
+    }
+    final sha = await github.revertHeadCommit(repo, branch, message);
+    state.commitsThisTurn++;
+    state.readThisTurn.clear();
+    state.log('revert_last_commit: ${info.sha.substring(0, 7)} -> ${sha.substring(0, 7)} ($reason)');
+    return ToolResult(
+      'Reverted ${info.sha.substring(0, 7)} with commit ${sha.substring(0, 7)} on $branch. Files restored: ${info.files.join(', ')}. Re-read them before editing again.',
+    );
+  }
+
+  Future<ToolResult> _gitLog(Map<String, dynamic> a) async {
+    final path = (a['path'] as String?)?.trim();
+    final lines = await github.listCommits(repo, path: path, ref: _ref);
+    return ToolResult(lines.isEmpty ? '(no commits)' : lines.join('\n'));
+  }
+
+  int? _optInt(Map<String, dynamic> a, String key) {
+    final v = a[key];
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v);
+    return null;
   }
 
   Future<ToolResult> _search(Map<String, dynamic> a) async {
@@ -142,22 +654,29 @@ class ToolExecutor {
       // Fall through to the local scan below.
     }
     if (results.isNotEmpty) {
-      return ToolResult(results
-          .map((r) => '${r['path']}\n${(r['snippet'] ?? '').trim()}')
-          .join('\n\n'));
+      for (final r in results) {
+        if (r['path'] != null) state.markSeen(r['path']!);
+      }
+      return ToolResult(
+        results
+            .map((r) => '${r['path']}\n${(r['snippet'] ?? '').trim()}')
+            .join('\n\n'),
+      );
     }
     // Code search only indexes the default branch and may lag: scan a few files.
     final tree = await github.getTree(repo, ref: _ref);
     final candidates = tree
-        .where((e) =>
-            !e.isDir && (e.size ?? 0) < 100000 && _looksTextual(e.path))
+        .where(
+          (e) => !e.isDir && (e.size ?? 0) < 100000 && _looksTextual(e.path),
+        )
         .take(60)
         .toList();
     final hits = <String>[];
     final needle = q.toLowerCase();
     for (final c in candidates) {
       if (hits.length >= 15) break;
-      final f = await github.readFileOrNull(repo, c.path, ref: _ref, maxChars: 100000)
+      final f = await github
+          .readFileOrNull(repo, c.path, ref: _ref, maxChars: 100000)
           .catchError((_) => null);
       if (f == null) continue;
       final lines = f.text.split('\n');
@@ -172,9 +691,125 @@ class ToolExecutor {
   }
 
   static bool _looksTextual(String p) => !RegExp(
-          r'\.(png|jpe?g|gif|webp|ico|pdf|zip|jar|apk|aab|keystore|jks|ttf|otf|woff2?|mp[34]|lock)$',
-          caseSensitive: false)
-      .hasMatch(p);
+    r'\.(png|jpe?g|gif|webp|ico|pdf|zip|jar|apk|aab|keystore|jks|ttf|otf|woff2?|mp[34]|lock)$',
+    caseSensitive: false,
+  ).hasMatch(p);
+
+  // ------------------------------------------------------------- navigation
+
+  /// Source texts of the repo (for symbol navigation), cached in memory and on disk by SHA.
+  Future<Map<String, String>> _sourceTexts() async {
+    final key = _ref;
+    final cached = state.sourceCache;
+    if (cached != null && state.sourceCacheRef == key) return cached;
+    String? sha;
+    try {
+      sha = await github.branchSha(repo, key);
+      final disk = await loadSourceIndex?.call(sha);
+      if (disk != null && disk.isNotEmpty) {
+        state.sourceCache = disk;
+        state.sourceCacheRef = key;
+        return disk;
+      }
+    } catch (_) {}
+    final tree = await github.getTree(repo, ref: key);
+    final files = tree
+        .where((e) => RepoMap.isSource(e, includeTests: true))
+        .take(150);
+    final out = <String, String>{};
+    for (final f in files) {
+      final c = await github
+          .readFileOrNull(repo, f.path, ref: key, maxChars: 80000)
+          .catchError((_) => null);
+      if (c != null) out[f.path] = c.text;
+    }
+    state.sourceCache = out;
+    state.sourceCacheRef = key;
+    if (sha != null) {
+      try {
+        await saveSourceIndex?.call(sha, out);
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  Future<ToolResult> _lookupDocs(Map<String, dynamic> a) async {
+    final fn = lookupDocs;
+    if (fn == null) {
+      return const ToolResult(
+        'Package docs lookup is not available.',
+        isError: true,
+      );
+    }
+    final ecosystem = _reqStr(a, 'ecosystem');
+    final name = _reqStr(a, 'name');
+    final result = await fn(ecosystem, name);
+    return ToolResult(result, isError: result.startsWith('ERROR:'));
+  }
+
+  Future<ToolResult> _navigate(
+    Map<String, dynamic> a, {
+    required bool references,
+  }) async {
+    final sym = _reqStr(a, 'symbol').trim();
+    if (!CodeNav.isIdentifier(sym)) {
+      throw _BadArgs('"symbol" must be a single identifier like "AgentLoop".');
+    }
+    final texts = await _sourceTexts();
+    // Files written in this task shadow the repo copy.
+    final all = {...texts, ...state.writtenTexts};
+    final defs = CodeNav.definitions(sym, all);
+    if (!references) {
+      return ToolResult(
+        defs.isEmpty
+            ? 'No declaration of "$sym" found in ${all.length} source files. '
+                  'Try search_code.'
+            : defs.join('\n'),
+      );
+    }
+    final refs = CodeNav.references(sym, all);
+    if (defs.isEmpty && refs.isEmpty) {
+      return ToolResult('No uses of "$sym" in ${all.length} source files.');
+    }
+    return ToolResult(
+      'Declared at:\n${defs.isEmpty ? '(not found)' : defs.join('\n')}\n\n'
+      'Used at (${refs.length}):\n${refs.isEmpty ? '(none)' : refs.join('\n')}',
+    );
+  }
+
+  Future<ToolResult> _checkDependencies() async {
+    final scan = vulnScan;
+    if (scan == null) {
+      return const ToolResult('Dependency scan is not available.', isError: true);
+    }
+    final tree = await github.getTree(repo, ref: _ref);
+    final files = tree
+        .where((e) => !e.isDir && DepScan.isDepFile(e.path) && (e.size ?? 0) < 1500000)
+        .take(12)
+        .toList();
+    if (files.isEmpty) {
+      return const ToolResult('No lockfile or Gradle/requirements file found to scan.');
+    }
+    final deps = <Dep>{};
+    for (final f in files) {
+      final c = await github
+          .readFileOrNull(repo, f.path, ref: _ref, maxChars: 2000000)
+          .catchError((_) => null);
+      if (c != null) deps.addAll(DepScan.parse(f.path, c.text));
+    }
+    if (deps.isEmpty) {
+      return ToolResult('Found ${files.map((f) => f.path).join(', ')} but no pinned versions to check.');
+    }
+    final list = deps.toList();
+    final found = await scan(list);
+    if (found == null) {
+      return const ToolResult(
+        'Could not reach the OSV database (offline?). The dependencies were NOT checked; say so in your report.',
+        isError: true,
+      );
+    }
+    return ToolResult(DepScan.render(found, list.length));
+  }
 
   // ------------------------------------------------------------------- write
 
@@ -195,8 +830,10 @@ class ToolExecutor {
     }
     await github.createBranch(repo, name);
     state.workingBranch = name;
-    return ToolResult('Created branch "$name" from ${repo.defaultBranch}. '
-        'All writes now go to this branch.');
+    return ToolResult(
+      'Created branch "$name" from ${repo.defaultBranch}. '
+      'All writes now go to this branch.',
+    );
   }
 
   String _checkedBranch() {
@@ -209,7 +846,9 @@ class ToolExecutor {
   }
 
   Future<ToolResult> _writeFiles(
-      Map<String, dynamic> a, ApprovalHandler approve) async {
+    Map<String, dynamic> a,
+    ApprovalHandler approve,
+  ) async {
     final branch = _checkedBranch();
     final raw = a['files'];
     if (raw is! List || raw.isEmpty) {
@@ -219,71 +858,687 @@ class ToolExecutor {
         ? (a['commit_message'] as String).trim()
         : 'Update files';
     final changes = <FileChange>[];
-    final findings = <SecretFinding>[];
+    final overwriteWarnings = <String>[];
     for (final item in raw) {
-      if (item is! Map || item['path'] is! String || item['content'] is! String) {
+      if (item is! Map ||
+          item['path'] is! String ||
+          item['content'] is! String) {
         throw _BadArgs('Each file needs string "path" and "content".');
       }
       final path = _normalize(item['path'] as String);
       final content = item['content'] as String;
-      findings.addAll(SecretScanner.scan(path, content));
-      final old = await github.readFileOrNull(repo, path,
-          ref: branch, maxChars: 2000000);
+      final old = await github.readFileOrNull(
+        repo,
+        path,
+        ref: branch,
+        maxChars: 2000000,
+      );
+      if (old != null &&
+          old.text != content &&
+          !state.allowLargeChange &&
+          lineCount(old.text) > maxRewriteLines) {
+        final rejected = _softGuard(
+          '$path|soft',
+          'Rejected: "$path" already exists (${lineCount(old.text)} lines) and '
+          'create_or_update_files would overwrite all of it. Use edit_file with '
+          'small old_text/new_text patches instead. Only new files or tiny files '
+          'may be written whole.',
+          overwriteWarnings,
+        );
+        if (rejected != null) return ToolResult(rejected, isError: true);
+      }
       changes.add(FileChange(path: path, oldText: old?.text, newText: content));
+    }
+    return _commitChanges(
+      branch,
+      changes,
+      message,
+      approve,
+      warnings: overwriteWarnings,
+    );
+  }
+
+  /// Lines above which an existing file may not be overwritten whole.
+  static const maxRewriteLines = 60;
+
+  /// Share of an existing file a small task may remove.
+  static const maxRemovedRatio = 0.3;
+
+  Future<ToolResult> _editFile(
+    Map<String, dynamic> a,
+    ApprovalHandler approve,
+  ) async {
+    final branch = _checkedBranch();
+    // One call may patch several files (fewer model requests per task).
+    final targets = <({String path, Object? edits})>[];
+    if (a['files'] is List && (a['files'] as List).isNotEmpty) {
+      for (final f in a['files'] as List) {
+        if (f is! Map || f['path'] is! String) {
+          throw _BadArgs('Each item of "files" needs "path" and "edits".');
+        }
+        targets.add((path: f['path'] as String, edits: f['edits']));
+      }
+    } else {
+      targets.add((path: _reqStr(a, 'path'), edits: a['edits']));
+    }
+    final message = (a['commit_message'] as String?)?.trim().isNotEmpty == true
+        ? (a['commit_message'] as String).trim()
+        : 'Update ${targets.map((t) => t.path).join(', ')}';
+    final changes = <FileChange>[];
+    final errors = <String>[];
+    for (final t in targets) {
+      final path = _normalize(t.path);
+      final raw = t.edits;
+      if (raw is! List || raw.isEmpty) {
+        throw _BadArgs('"edits" must be a non-empty array of {old_text, new_text}.');
+      }
+      final edits = <Map<String, String>>[];
+      for (final e in raw) {
+        if (e is! Map || e['old_text'] is! String || e['new_text'] is! String) {
+          throw _BadArgs('Each edit needs string "old_text" and "new_text".');
+        }
+        edits.add({
+          'old_text': e['old_text'] as String,
+          'new_text': e['new_text'] as String,
+        });
+      }
+      final old = await github.readFileOrNull(
+        repo,
+        path,
+        ref: branch,
+        maxChars: 2000000,
+      );
+      if (old == null) {
+        errors.add('File "$path" does not exist on $branch. Use create_or_update_files for new files.');
+        continue;
+      }
+      try {
+        final updated = applyEdits(old.text, edits);
+        changes.add(FileChange(path: path, oldText: old.text, newText: updated));
+      } on EditFailure catch (e) {
+        state.failedEdits[path] = e.message;
+        errors.add('${e.message} ($path) The PR cannot be opened until this edit is fixed.');
+      }
+    }
+    if (errors.isNotEmpty) {
+      // All-or-nothing: nothing is committed when any patch failed.
+      return ToolResult(
+        '${errors.join('\n')}${changes.isEmpty ? '' : '\nNothing was committed (all-or-nothing); fix and resend every edit.'}',
+        isError: true,
+      );
+    }
+    return _commitChanges(branch, changes, message, approve);
+  }
+
+  /// First time a soft limit fires it returns [message] (reject, the model
+  /// usually fixes it). A repeat for the same file adds it to [warnings] so the
+  /// user can allow it once on the approval card.
+  String? _softGuard(String key, String message, List<String> warnings) {
+    if (state.guardStrikes.add(key)) return message;
+    warnings.add(message);
+    return null;
+  }
+
+  /// Shared pipeline: secret scan, no-op check, size / deletion / removed
+  /// symbol guards, approval, commit.
+  Future<ToolResult> _commitChanges(
+    String branch,
+    List<FileChange> changes,
+    String message,
+    ApprovalHandler approve, {
+    List<String> warnings = const [],
+  }) async {
+    final guardWarnings = [...warnings];
+    final findings = <SecretFinding>[];
+    for (final c in changes) {
+      if (c.newText != null) findings.addAll(SecretScanner.scan(c.path, c.newText!));
     }
     if (findings.isNotEmpty) {
       return ToolResult(
-          'Blocked: possible secrets detected (${findings.join(', ')}). '
-          'Remove the credentials (use env vars or GitHub secrets) and try again.',
-          isError: true);
+        'Blocked: possible secrets detected (${findings.join(', ')}). '
+        'Remove the credentials (use env vars or GitHub secrets) and try again.',
+        isError: true,
+      );
     }
     final unchanged = changes.where((c) => c.oldText == c.newText).length;
     if (unchanged == changes.length) {
       return const ToolResult('No changes: files already have this content.');
     }
+    if (!state.allowLargeChange) {
+      for (final c in changes) {
+        final o = c.oldText;
+        if (o == null || c.newText == null || o == c.newText) continue;
+        if (lineCount(o) >= 40 && removedRatio(o, c.diff) > maxRemovedRatio) {
+          final msg =
+              'Rejected: this change removes ${c.diff.removed} of ${lineCount(o)} '
+              'lines of "${c.path}" (over ${(maxRemovedRatio * 100).round()}%). '
+              'That is too much for a small task. Make a smaller patch with edit_file '
+              'that keeps the existing code.';
+          final rejected = _softGuard('${c.path}|soft', msg, guardWarnings);
+          if (rejected != null) return ToolResult(rejected, isError: true);
+        }
+      }
+    }
+    final broken = await _removedSymbolsStillUsed(changes);
+    if (broken.isNotEmpty) {
+      return ToolResult(
+        'Rejected: you removed or renamed declarations that are still used '
+        '(this would break the build):\n${broken.join('\n')}\n'
+        'Keep them, or update every user in the same commit.',
+        isError: true,
+      );
+    }
+    for (final c in changes) {
+      final n = c.newText;
+      if (n == null || c.oldText == n) continue;
+      final problem = syntaxProblem(c.path, c.oldText, n);
+      if (problem != null) {
+        return ToolResult(
+          'Rejected: $problem Fix the edit so the file stays valid.',
+          isError: true,
+        );
+      }
+    }
+    for (final c in changes) {
+      final n = c.newText;
+      if (n == null || c.oldText == n || !isBuildFile(c.path)) continue;
+      final dep = dependencyChangeProblem(
+        path: c.path,
+        diff: c.diff,
+        ciErrors: state.ciErrors,
+        plan: state.plan,
+        userAsked: state.allowDependencyChange || state.allowLargeChange,
+        isNewFile: c.oldText == null,
+      );
+      if (dep != null) {
+        final rejected = _softGuard('${c.path}|soft', dep, guardWarnings);
+        if (rejected != null) return ToolResult(rejected, isError: true);
+      }
+      final check = versionExists;
+      if (check != null) {
+        final oldDeps = c.oldText == null
+            ? <String>{}
+            : extractDeps(c.path, c.oldText!).map((d) => d.toString()).toSet();
+        for (final d in extractDeps(c.path, n)) {
+          if (oldDeps.contains(d.toString())) continue;
+          if (await check(d) == false) {
+            return ToolResult(
+              'Rejected: version ${d.version} of ${d.name} does not exist in the '
+              'public registries (Maven Central / Google / Gradle Plugin Portal / '
+              'pub.dev). Do not guess versions: keep the current one or use a '
+              'version you can see in the repo.',
+              isError: true,
+            );
+          }
+        }
+      }
+    }
+    final undefined = await _undefinedIdentifiers(changes);
+    if (undefined.isNotEmpty) {
+      return ToolResult(
+        'Rejected: the new code uses names that are not defined or imported '
+        'anywhere (it will not compile):\n${undefined.join('\n')}\n'
+        'Define them (in the same commit), or use names that exist.',
+        isError: true,
+      );
+    }
+    final outOfScope = [
+      for (final c in changes)
+        if (c.oldText != null && c.oldText != c.newText && !_inScope(c.path))
+          c.path,
+    ];
     final request = ApprovalRequest(
-        branch: branch, commitMessage: message, changes: changes);
-    if (!await approve(request)) {
-      return const ToolResult('The user rejected this change. Do not retry the same change; ask what to adjust.',
-          isError: true);
+      branch: branch,
+      commitMessage: message,
+      changes: changes,
+      outOfScope: outOfScope,
+      guardWarnings: guardWarnings,
+    );
+    final approved = await approve(request);
+    _logApproval(request, approved);
+    if (!approved) {
+      return const ToolResult(
+        'The user rejected this change. Do not retry the same change; ask what to adjust.',
+        isError: true,
+      );
+    }
+    state.readThisTurn.clear();
+    for (final c in changes) {
+      state.markSeen(c.path);
     }
     final sha = await github.commitFiles(
-        repo, branch, changes.map((c) => FileWrite(c.path, c.newText)).toList(), message);
-    return ToolResult('Committed ${changes.length} file(s) to $branch (${sha.substring(0, 7)}).');
+      repo,
+      branch,
+      changes.map((c) => FileWrite(c.path, c.newText)).toList(),
+      message,
+    );
+    state.commitsThisTurn++;
+    for (final c in changes) {
+      state.committedPaths.add(c.path);
+      state.failedEdits.remove(c.path);
+      final t = c.newText;
+      if (t != null) {
+        state.writtenTexts[c.path] = t;
+        if (state.writtenTexts.length > 80) {
+          state.writtenTexts.remove(state.writtenTexts.keys.first);
+        }
+      }
+    }
+    return ToolResult(
+      'Committed ${changes.length} file(s) to $branch (${sha.substring(0, 7)}). '
+      'Not verified yet: this does not prove the code compiles; use check_branch_ci.',
+    );
+  }
+
+  /// New names used by edits of existing files that are defined nowhere.
+  Future<List<String>> _undefinedIdentifiers(List<FileChange> changes) async {
+    final out = <String>[];
+    var searches = 0;
+    for (final c in changes) {
+      final o = c.oldText, n = c.newText;
+      if (o == null || n == null || o == n) continue;
+      final elsewhere = [
+        for (final e in state.writtenTexts.entries)
+          if (e.key != c.path) e.value,
+        for (final other in changes)
+          if (other.path != c.path && other.newText != null) other.newText!,
+      ];
+      for (final name in undeclaredNewIdentifiers(o, n, elsewhere: elsewhere)) {
+        var known = false;
+        if (searches++ < 6) {
+          try {
+            final hits = await github.searchCode(repo, name);
+            known = hits.any(
+              (h) => (h['snippet'] ?? '').isEmpty || mentionsWord(h['snippet']!, name),
+            );
+          } catch (_) {
+            known = true; // search unavailable: do not block on a guess
+          }
+        } else {
+          known = true;
+        }
+        if (!known) out.add('- "$name" in ${c.path}');
+      }
+    }
+    return out;
+  }
+
+  /// Declarations removed by [changes] that other code still refers to.
+  Future<List<String>> _removedSymbolsStillUsed(List<FileChange> changes) async {
+    final inCommit = {for (final c in changes) c.path};
+    final out = <String>[];
+    var checked = 0;
+    for (final c in changes) {
+      final o = c.oldText;
+      if (o == null || o == c.newText) continue;
+      for (final name in removedSymbols(o, c.newText)) {
+        if (checked++ >= 6) return out;
+        final users = <String>{};
+        for (final other in changes) {
+          final t = other.newText;
+          if (t != null && mentionsWord(t, name)) users.add(other.path);
+        }
+        try {
+          final hits = await github.searchCode(repo, name);
+          for (final h in hits) {
+            final path = h['path'] ?? '';
+            if (inCommit.contains(path)) continue;
+            final snip = h['snippet'] ?? '';
+            if (snip.isEmpty || mentionsWord(snip, name)) users.add(path);
+          }
+        } catch (_) {
+          // Search is best effort (rate limits, indexing delay).
+        }
+        if (users.isNotEmpty) {
+          out.add('- "$name" (from ${c.path}) is still used in: ${users.take(5).join(', ')}');
+        }
+      }
+    }
+    return out;
   }
 
   Future<ToolResult> _deleteFile(
-      Map<String, dynamic> a, ApprovalHandler approve) async {
+    Map<String, dynamic> a,
+    ApprovalHandler approve,
+  ) async {
     final branch = _checkedBranch();
     final path = _normalize(_reqStr(a, 'path'));
-    final old = await github.readFileOrNull(repo, path, ref: branch, maxChars: 2000000);
-    if (old == null) return ToolResult('File "$path" does not exist.', isError: true);
+    final old = await github.readFileOrNull(
+      repo,
+      path,
+      ref: branch,
+      maxChars: 2000000,
+    );
+    if (old == null) {
+      return ToolResult('File "$path" does not exist.', isError: true);
+    }
     final message = (a['commit_message'] as String?)?.trim().isNotEmpty == true
         ? (a['commit_message'] as String).trim()
         : 'Delete $path';
+    final delChange = FileChange(path: path, oldText: old.text, newText: null);
+    final broken = await _removedSymbolsStillUsed([delChange]);
+    if (broken.isNotEmpty) {
+      return ToolResult(
+        'Rejected: deleting "$path" removes declarations that are still used '
+        '(this would break the build):\n${broken.join('\n')}',
+        isError: true,
+      );
+    }
     final request = ApprovalRequest(
-        branch: branch,
-        commitMessage: message,
-        changes: [FileChange(path: path, oldText: old.text, newText: null)]);
-    if (!await approve(request)) {
+      branch: branch,
+      commitMessage: message,
+      changes: [delChange],
+    );
+    final approved = await approve(request);
+    _logApproval(request, approved);
+    if (!approved) {
       return const ToolResult('The user rejected the deletion.', isError: true);
     }
-    final sha = await github.commitFiles(repo, branch, [FileWrite(path, null)], message);
+    state.readThisTurn.clear();
+    final sha = await github.commitFiles(repo, branch, [
+      FileWrite(path, null),
+    ], message);
+    state.commitsThisTurn++;
     return ToolResult('Deleted $path on $branch (${sha.substring(0, 7)}).');
   }
+
+  void _logApproval(ApprovalRequest r, bool approved) {
+    if (r.isRisky) state.riskyThisTurn = true;
+    state.log(
+      'approval ${approved ? 'GRANTED' : 'REJECTED'}: ${r.changes.length} file(s) '
+      '+${r.totalAdded}/-${r.totalRemoved}'
+      '${r.riskReasons.isEmpty ? '' : ', guard warnings: ${r.riskReasons.join(', ')}'}'
+      '${r.outOfScope.isEmpty ? '' : ', unread files: ${r.outOfScope.join(', ')}'}',
+    );
+  }
+
+  bool _inScope(String path) {
+    final p = normalizePath(path);
+    if (state.seenPaths.contains(p)) return true;
+    final plan = state.plan;
+    if (plan.isEmpty) return false;
+    return plan.contains(p) || plan.contains(p.split('/').last);
+  }
+
+  Future<ToolResult> _checkCi(Map<String, dynamic> a) async {
+    final branch = _checkedBranch();
+    final wait = ((a['wait_seconds'] as num?)?.toInt() ?? 0).clamp(0, 60);
+    final deadline = DateTime.now().add(Duration(seconds: wait));
+    var ci = await _branchCi(branch);
+    while (ci == CiState.pending && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(pollInterval);
+      ci = await _branchCi(branch);
+    }
+    return ToolResult(switch (ci) {
+      CiState.success => 'CI passed on $branch.',
+      CiState.failure =>
+        'CI FAILED on $branch. Use list_workflows/get_run_status/get_run_logs to find the failing step, fix it, then check again.',
+      CiState.pending =>
+        'CI is still running on $branch. Call check_branch_ci again with wait_seconds.',
+      CiState.none => state.platformScope == PlatformScope.any
+          ? 'No CI checks exist for $branch yet (the workflows may only run on pull requests).'
+          : 'No ${platformLabel(state.platformScope)} CI ran for $branch (workflows of other platforms are ignored for this task). '
+              'Add ${_scopeWorkflowHint()} or run an existing one with run_workflow.',
+    });
+  }
+
+  /// Does a workflow run count as evidence for the task's platform?
+  bool _runInScope(WorkflowRunInfo r) => workflowMatchesScope(
+    state.platformScope,
+    classifyWorkflow(r.name, r.path),
+  );
+
+  /// CI state of [branch]. With a platform scope only that platform's (and
+  /// platform-neutral) workflow runs count; other platforms' CI is ignored.
+  Future<CiState> _branchCi(String branch) async {
+    if (state.platformScope == PlatformScope.any) {
+      return github.ciState(repo, await github.branchSha(repo, branch));
+    }
+    final runs = await github.listRuns(repo, branch: branch, perPage: 30);
+    final latest = <String, WorkflowRunInfo>{};
+    for (final r in runs.where(_runInScope)) {
+      latest.putIfAbsent(r.name, () => r); // newest first
+    }
+    if (latest.isEmpty) return CiState.none;
+    if (latest.values.any((r) => r.isFailure || r.conclusion == 'cancelled')) {
+      return CiState.failure;
+    }
+    if (latest.values.any((r) => !r.isCompleted)) return CiState.pending;
+    return CiState.success;
+  }
+
+  String _misplacedHint() => state.misplacedWorkflows.isEmpty
+      ? ''
+      : 'NOTE: the repo already has workflow file(s) in the WRONG place: '
+          '${state.misplacedWorkflows.join(', ')}. GitHub only runs files under .github/workflows/, so '
+          'they never ran. read_file it, then create the same workflow under .github/workflows/ '
+          'with a workflow_dispatch trigger and push/pull_request triggers, instead of writing a new one from scratch. ';
+
+  String _scopeWorkflowHint() => _misplacedHint() + (state.platformScope == PlatformScope.android
+      ? 'a workflow $androidWorkflowPath (triggers: push on ai/** and workflow_dispatch) '
+          'that runs `gradle assembleDebug` and `assembleRelease`. Template:\n$androidWorkflowTemplate'
+      : 'a CI workflow for ${platformLabel(state.platformScope)} with push and workflow_dispatch triggers');
 
   Future<ToolResult> _openPr(Map<String, dynamic> a) async {
     final branch = _checkedBranch();
     final title = _reqStr(a, 'title');
     final body = (a['body'] as String?) ?? '';
-    if (await github.aheadBy(repo, branch) == 0) {
-      return const ToolResult('The branch has no commits yet; commit changes first.',
-          isError: true);
+    if (state.failedEdits.isNotEmpty) {
+      return ToolResult(
+        'Cannot open the PR: these edits FAILED and are missing from the branch: '
+        '${state.failedEdits.keys.join(', ')}. Re-read each file and redo the edit '
+        'with edit_file. If you cannot, tell the user the work is incomplete '
+        'instead of opening a PR that claims it is done. The PR description '
+        'must only describe changes that are really in the diff.',
+        isError: true,
+      );
     }
-    final pr = await github.openPullRequest(repo, title: title, body: body, head: branch);
+    if (await github.aheadBy(repo, branch) == 0) {
+      return const ToolResult(
+        'The branch has no commits yet; commit changes first.',
+        isError: true,
+      );
+    }
+    final claimed = filesClaimedButNotChanged('$title\n$body', state.committedPaths);
+    if (claimed.isNotEmpty && !state.claimsChecked) {
+      state.claimsChecked = true;
+      return ToolResult(
+        'The PR title/description names files that are NOT in this branch\'s changes: '
+        '${claimed.join(', ')}. Files really changed: ${state.committedPaths.join(', ')}. '
+        'Either make those changes (edit_file) or rewrite the description so it only '
+        'describes what was actually committed, then call open_pull_request again.',
+        isError: true,
+      );
+    }
+    if (state.requireTest &&
+        !state.testGateShown &&
+        !touchesTests(state.committedPaths)) {
+      state.testGateShown = true;
+      return const ToolResult(testFirstMessage, isError: true);
+    }
+    final gate = await _buildGate(branch);
+    if (gate != null) return gate;
+    final changedList = state.committedPaths.isEmpty
+        ? ''
+        : '\n\n**Files changed:** ${state.committedPaths.map((p) => '`$p`').join(', ')}'
+            '${claimed.isEmpty ? '' : '\n\n⚠️ The description above mentions files that are not part of this PR: ${claimed.join(', ')}.'}';
+    final withFiles = '$body$changedList';
+    final verified = state.verification.isEmpty
+        ? withFiles
+        : '$withFiles\n\n**Verification:** ${state.verification}';
+    final fullBody = state.attachTrace && state.trace.isNotEmpty
+        ? '$verified\n\n<details><summary>RepoPilot run trace</summary>\n\n```\n'
+            '${Supervisor.renderTrace(state.trace, maxChars: 5000)}\n```\n\n</details>'
+        : verified;
+    final pr = await github.openPullRequest(
+      repo,
+      title: title,
+      body: fullBody,
+      head: branch,
+    );
     state.openPrNumber = pr.number;
     return ToolResult('Opened PR #${pr.number}: ${pr.url}');
   }
+
+  /// Mandatory build gate: a PR is only opened after CI built the branch,
+  /// unless CI is absent (then the PR says it is unverified) or the default
+  /// branch fails the same way (not this change's fault).
+  Future<ToolResult?> _buildGate(String branch) async {
+    CiState ci;
+    try {
+      ci = await _branchCi(branch);
+      final deadline = DateTime.now().add(const Duration(seconds: 55));
+      while (ci == CiState.pending && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(pollInterval);
+        ci = await _branchCi(branch);
+      }
+    } on GitHubException {
+      state.verification = 'Not verified: CI status could not be read.';
+      return null;
+    }
+    switch (ci) {
+      case CiState.success:
+        state.verification = state.platformScope == PlatformScope.any
+            ? '✅ CI built and tested this branch and passed.'
+            : '✅ ${platformLabel(state.platformScope)} CI built and tested this branch and passed '
+                '(other platforms are out of scope for this task).';
+        return null;
+      case CiState.pending:
+        return const ToolResult(
+          'Build gate: CI is still running on the branch. Call check_branch_ci '
+          'with wait_seconds, then open the PR when it passes.',
+          isError: true,
+        );
+      case CiState.failure:
+        final ctx = await _failureContext(branch);
+        if (ctx.errors.isNotEmpty) state.ciErrors = ctx.errors.join('\n');
+        final errBlock = ctx.errors.isEmpty
+            ? ''
+            : '\nFIRST ERRORS on the branch (fix the first one; never guess):\n'
+                '${ctx.errors.map((e) => '- $e').join('\n')}';
+        if (ctx.regression != null) {
+          state.gateFailures++;
+          return ToolResult(
+            'Build gate: your change made the build WORSE. ${ctx.regression}$errBlock\n'
+            'Undo the dependency/plugin/version/setup changes (restore the original '
+            'text with edit_file) and fix only the source error.',
+            isError: true,
+          );
+        }
+        if (ctx.baseline != null) {
+          state.baselineBroken = ctx.baseline;
+          state.verification =
+              '⚠️ CI fails on this branch, but it was already failing on '
+              '${repo.defaultBranch} before this change: ${ctx.baseline}. This change is NOT verified by a build.';
+          return null;
+        }
+        state.gateFailures++;
+        if (state.gateFailures > maxAutoFixAttempts) {
+          return ToolResult(
+            'Build gate: CI keeps failing after several fix attempts. Do NOT open '
+            'the PR. Tell the user exactly which step fails and stop.$errBlock',
+            isError: true,
+          );
+        }
+        return ToolResult(
+          'Build gate: CI is failing on the branch (attempt ${state.gateFailures}/$maxAutoFixAttempts). '
+          'Fix the FIRST error below with edit_file (no dependency or version '
+          'changes unless the error names them), wait for CI (check_branch_ci) and only then open the PR.$errBlock',
+          isError: true,
+        );
+      case CiState.none:
+        if (state.platformScope != PlatformScope.any) {
+          state.scopeGateRefusals++;
+          if (state.scopeGateRefusals <= 4) {
+            return ToolResult(
+              'Build gate: no ${platformLabel(state.platformScope)} CI ran for this branch, '
+              'and this task is limited to ${platformLabel(state.platformScope)} (CI of other '
+              'platforms is ignored, do NOT touch it). Do not open a PR without a build: '
+              'if a ${platformLabel(state.platformScope)} workflow exists, run it with run_workflow '
+              'on this branch; otherwise add ${_scopeWorkflowHint()}'
+              'Commit it to this branch, then call check_branch_ci with wait_seconds and fix the '
+              'FIRST error before opening the PR.',
+              isError: true,
+            );
+          }
+          state.verification =
+              '⚠️ No ${platformLabel(state.platformScope)} CI could be run on this branch: the change is NOT verified by a build.';
+          return null;
+        }
+        if (!state.ciHintGiven) {
+          state.ciHintGiven = true;
+          return ToolResult(
+            'Build gate: no CI ran for this branch. ${_misplacedHint()}If the repo has a workflow with '
+            'workflow_dispatch, run it with run_workflow on this branch and wait with '
+            'get_run_status; otherwise call open_pull_request again to proceed (the PR '
+            'will be marked as NOT verified).',
+            isError: true,
+          );
+        }
+        state.verification =
+            '⚠️ No CI ran on this branch: the change is NOT verified by a build.';
+        return null;
+    }
+  }
+
+  /// Compares the failing branch run with the default branch's: same errors
+  /// (baseline, not this change's fault), or an EARLIER failing stage
+  /// (regression: e.g. plugin resolution fails where main reached compile).
+  Future<({List<String> errors, String? baseline, String? regression})>
+  _failureContext(String branch) async {
+    List<String> mineErrors = const [];
+    try {
+      final mine = (await github.listRuns(repo, branch: branch, perPage: 10))
+          .where((r) => r.isCompleted && _runInScope(r))
+          .toList();
+      if (mine.isEmpty || !mine.first.isFailure) {
+        return (errors: mineErrors, baseline: null, regression: null);
+      }
+      mineErrors = await github.failingErrors(repo, mine.first.id);
+      final main = (await github.listRuns(
+        repo,
+        branch: repo.defaultBranch,
+        perPage: 10,
+      )).where((r) => r.isCompleted && _runInScope(r)).toList();
+      if (main.isEmpty || !main.first.isFailure || main.first.name != mine.first.name) {
+        return (errors: mineErrors, baseline: null, regression: null);
+      }
+      final mainErrors = await github.failingErrors(repo, main.first.id);
+      if (mineErrors.isEmpty || mainErrors.isEmpty) {
+        return (errors: mineErrors, baseline: null, regression: null);
+      }
+      final sm = buildStage(mineErrors), sd = buildStage(mainErrors);
+      if (sm < sd) {
+        return (
+          errors: mineErrors,
+          baseline: null,
+          regression:
+              '${repo.defaultBranch} fails at stage ${_stageName(sd)} '
+              '(${mainErrors.first}) but this branch dies EARLIER at ${_stageName(sm)}.',
+        );
+      }
+      final mainSet = mainErrors.map(normalizeError).toSet();
+      final fresh = mineErrors
+          .where((e) => !mainSet.contains(normalizeError(e)))
+          .toList();
+      if (fresh.isEmpty) {
+        return (
+          errors: mineErrors,
+          baseline: 'same errors as ${repo.defaultBranch}: ${mainErrors.first}',
+          regression: null,
+        );
+      }
+      return (errors: fresh, baseline: null, regression: null);
+    } catch (_) {
+      return (errors: mineErrors, baseline: null, regression: null);
+    }
+  }
+
+  static String _stageName(int s) => switch (s) {
+    1 => 'setup / dependency or plugin resolution',
+    2 => 'compile',
+    _ => 'tests / packaging',
+  };
 
   String _normalize(String path) {
     final p = path.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
@@ -298,7 +1553,9 @@ class ToolExecutor {
   Future<ToolResult> _listWorkflows() async {
     final wfs = await github.listWorkflows(repo);
     if (wfs.isEmpty) return const ToolResult('No workflows found.');
-    return ToolResult(wfs.map((w) => '${w.fileName} - ${w.name} (${w.state})').join('\n'));
+    return ToolResult(
+      wfs.map((w) => '${w.fileName} - ${w.name} (${w.state})').join('\n'),
+    );
   }
 
   Future<ToolResult> _runWorkflow(Map<String, dynamic> a) async {
@@ -313,17 +1570,26 @@ class ToolExecutor {
     await github.dispatchWorkflow(repo, wf, ref, inputs);
     for (var i = 0; i < 6; i++) {
       await Future<void>.delayed(pollInterval);
-      final runs = await github.listRuns(repo,
-          branch: ref, event: 'workflow_dispatch', perPage: 5);
+      final runs = await github.listRuns(
+        repo,
+        branch: ref,
+        event: 'workflow_dispatch',
+        perPage: 5,
+      );
       final fresh = runs.where(
-          (r) => r.createdAt != null && r.createdAt!.isAfter(started));
+        (r) => r.createdAt != null && r.createdAt!.isAfter(started),
+      );
       if (fresh.isNotEmpty) {
         final r = fresh.first;
-        return ToolResult('Triggered "$wf" on $ref. run_id=${r.id} status=${r.status}');
+        return ToolResult(
+          'Triggered "$wf" on $ref. run_id=${r.id} status=${r.status}',
+        );
       }
     }
-    return ToolResult('Triggered "$wf" on $ref, but the run id is not visible yet. '
-        'Use list runs later.');
+    return ToolResult(
+      'Triggered "$wf" on $ref, but the run id is not visible yet. '
+      'Use list runs later.',
+    );
   }
 
   Future<ToolResult> _runStatus(Map<String, dynamic> a) async {
@@ -339,20 +1605,61 @@ class ToolExecutor {
     if (run.isFailure) {
       state.failedRunObservations++;
       if (state.failedRunObservations > maxAutoFixAttempts) {
-        note = '\nAUTO-FIX LIMIT REACHED ($maxAutoFixAttempts attempts). '
+        note =
+            '\nAUTO-FIX LIMIT REACHED ($maxAutoFixAttempts attempts). '
             'Stop retrying and report what is failing to the user.';
       } else {
-        note = '\nAuto-fix attempt ${state.failedRunObservations}/$maxAutoFixAttempts: '
+        note =
+            '\nAuto-fix attempt ${state.failedRunObservations}/$maxAutoFixAttempts: '
             'read the logs with get_run_logs, fix, commit, and re-run.';
       }
     }
-    return ToolResult('run ${run.id} "${run.name}": status=${run.status} '
-        'conclusion=${run.conclusion ?? '-'} branch=${run.branch}$note');
+    var analysis = '';
+    if (run.isCompleted && run.conclusion != 'success') {
+      analysis = '\n${await _ciAnalysis(run)}';
+    }
+    return ToolResult(
+      'run ${run.id} "${run.name}": status=${run.status} '
+      'conclusion=${run.conclusion ?? '-'} branch=${run.branch}$note$analysis',
+    );
   }
 
   Future<ToolResult> _runLogs(Map<String, dynamic> a) async {
     final id = _reqInt(a, 'run_id');
-    return ToolResult(await github.failingLogTail(repo, id));
+    String head = '';
+    try {
+      head = '${await _ciAnalysis(await github.getRun(repo, id))}\n\n';
+      final errs = await github.failingErrors(repo, id);
+      if (errs.isNotEmpty) state.ciErrors = errs.join('\n');
+    } catch (_) {}
+    return ToolResult('$head${await github.failingLogTail(repo, id)}');
+  }
+
+  /// Failed step, steps that never ran, and whether the default branch fails
+  /// the same workflow too (then the branch is not to blame).
+  Future<String> _ciAnalysis(WorkflowRunInfo run) async {
+    final out = <String>[];
+    try {
+      final a = analyzeJobs(await github.listJobs(repo, run.id));
+      if (a.isNotEmpty) out.add(a);
+    } catch (_) {}
+    if (run.branch != repo.defaultBranch) {
+      try {
+        final main = (await github.listRuns(
+          repo,
+          branch: repo.defaultBranch,
+          perPage: 10,
+        )).where((r) => r.name == run.name && r.isCompleted).toList();
+        if (main.isNotEmpty) {
+          final m = main.first;
+          out.add(
+            '${repo.defaultBranch} latest "${run.name}" run: ${m.conclusion}'
+            '${m.isFailure ? ' - ${repo.defaultBranch} ALSO FAILS, so this failure may be pre-existing and not caused by this branch.' : ''}',
+          );
+        }
+      } catch (_) {}
+    }
+    return out.join('\n');
   }
 
   Future<ToolResult> _remember(Map<String, dynamic> a) async {
