@@ -75,6 +75,16 @@ class ProviderSelector {
         // Fallback not configured; ignore.
       }
     }
+    // After the chosen model (and fallback) keep going down the automatic
+    // chain, so one failing model never ends the run while others are usable.
+    try {
+      final rest = await const ProviderSelector('auto').workers(s, store, router, tier);
+      for (final p in rest) {
+        if (!providers.any((x) => x.id == p.id)) providers.add(p);
+      }
+    } on AppException {
+      // Nothing else usable; keep what we have.
+    }
     return providers;
   }
 

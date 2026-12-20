@@ -32,6 +32,16 @@ class OpenAICompatibleProvider implements LlmProvider {
 
   /// SambaNova answers HTTP 400 to parameters it does not know (stream_options).
   bool get _strictParams => _mistral || baseUrl.contains('sambanova.ai');
+  /// Output cap sent with every request.
+  static const defaultMaxTokens = 16384;
+
+  /// Parses "...can only afford 9090" (OpenRouter) from an error message.
+  @visibleForTesting
+  static int? affordableTokens(String message) {
+    final m = RegExp(r'can only afford (\d+)').firstMatch(message);
+    return m == null ? null : int.parse(m.group(1)!);
+  }
+
   final String apiKey;
   final String model;
   final Dio _dio;
@@ -44,8 +54,9 @@ class OpenAICompatibleProvider implements LlmProvider {
   Map<String, dynamic> buildBody(
     String systemPrompt,
     List<ChatMessage> messages,
-    List<ToolSpec> tools,
-  ) {
+    List<ToolSpec> tools, {
+    int? maxTokens,
+  }) {
     final msgs = <Map<String, dynamic>>[
       {'role': 'system', 'content': systemPrompt},
     ];
@@ -104,6 +115,9 @@ class OpenAICompatibleProvider implements LlmProvider {
       'model': model,
       'messages': msgs,
       'stream': true,
+      // Without a cap OpenRouter assumes the model maximum (e.g. 131072) and
+      // refuses when the account cannot afford that many output tokens.
+      'max_tokens': maxTokens ?? defaultMaxTokens,
       if (!_strictParams) 'stream_options': {'include_usage': true},
       'temperature': 0.2,
       if (tools.isNotEmpty)
@@ -128,26 +142,45 @@ class OpenAICompatibleProvider implements LlmProvider {
     required List<ChatMessage> messages,
     required List<ToolSpec> tools,
   }) async* {
-    final Response<ResponseBody> res;
-    try {
-      res = await _dio.post<ResponseBody>(
-        '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/chat/completions',
-        data: jsonEncode(buildBody(systemPrompt, messages, tools)),
-        options: Options(
-          responseType: ResponseType.stream,
-          validateStatus: (_) => true,
-          headers: {
-            'Authorization': 'Bearer $apiKey',
-            'Content-Type': 'application/json',
-            if (_openRouter) 'HTTP-Referer': 'https://github.com/ahcrazy20-tech/ownprogramer',
-            if (_openRouter) 'X-Title': 'RepoPilot',
-          },
-        ),
-      );
-    } on DioException catch (e) {
-      throw LlmNetworkException('$label network error: ${e.message}');
+    var cap = defaultMaxTokens;
+    Response<ResponseBody>? ok;
+    for (var attempt = 0;; attempt++) {
+      final Response<ResponseBody> r;
+      try {
+        r = await _dio.post<ResponseBody>(
+          '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/chat/completions',
+          data: jsonEncode(buildBody(systemPrompt, messages, tools, maxTokens: cap)),
+          options: Options(
+            responseType: ResponseType.stream,
+            validateStatus: (_) => true,
+            headers: {
+              'Authorization': 'Bearer $apiKey',
+              'Content-Type': 'application/json',
+              if (_openRouter) 'HTTP-Referer': 'https://github.com/ahcrazy20-tech/ownprogramer',
+              if (_openRouter) 'X-Title': 'RepoPilot',
+            },
+          ),
+        );
+      } on DioException catch (e) {
+        throw LlmNetworkException('$label network error: ${e.message}');
+      }
+      if (r.statusCode == 200) {
+        ok = r;
+        break;
+      }
+      try {
+        await throwLlmError(r, label);
+      } on LlmException catch (e) {
+        // "can only afford N": retry once with a smaller output cap.
+        final afford = affordableTokens(e.message);
+        if (attempt == 0 && afford != null && afford >= 512 && afford < cap) {
+          cap = afford - 32;
+          continue;
+        }
+        rethrow;
+      }
     }
-    if (res.statusCode != 200) await throwLlmError(res, label);
+    final res = ok!;
     LimitsRegistry.record(id, res.headers);
 
     final pending = <int, _PartialCall>{};
