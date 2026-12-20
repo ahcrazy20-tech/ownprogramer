@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repopilot/data/github/github_service.dart';
 import 'package:repopilot/domain/agent/approval.dart';
@@ -101,7 +99,7 @@ void main() {
       ]);
       expect(r.isError, isFalse, reason: r.content);
       expect(seen!.changes.single.path, ScreenshotWorkflow.path);
-      expect(seen!.riskReasons, contains('touchesWorkflows'));
+      expect(seen.riskReasons, contains('touchesWorkflows'));
       expect(adapter.calls, contains(endsWith('/git/blobs')));
     });
 
