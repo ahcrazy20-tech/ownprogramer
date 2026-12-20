@@ -27,6 +27,9 @@ class OpenAICompatibleProvider implements LlmProvider {
   /// tool-call ids, and no `user` message directly after a `tool` message.
   bool get _mistral => baseUrl.contains('mistral.ai');
 
+  /// OpenRouter identifies calling apps via optional headers.
+  bool get _openRouter => baseUrl.contains('openrouter.ai');
+
   /// SambaNova answers HTTP 400 to parameters it does not know (stream_options).
   bool get _strictParams => _mistral || baseUrl.contains('sambanova.ai');
   final String apiKey;
@@ -136,6 +139,8 @@ class OpenAICompatibleProvider implements LlmProvider {
           headers: {
             'Authorization': 'Bearer $apiKey',
             'Content-Type': 'application/json',
+            if (_openRouter) 'HTTP-Referer': 'https://github.com/ahcrazy20-tech/ownprogramer',
+            if (_openRouter) 'X-Title': 'RepoPilot',
           },
         ),
       );
