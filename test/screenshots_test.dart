@@ -73,7 +73,7 @@ void main() {
         }
         if (p.endsWith('/git/blobs')) return jsonBody({'sha': 'b1'});
         if (p.endsWith('/git/trees')) return jsonBody({'sha': 't2'});
-        if (p.endsWith('/git/commits')) return jsonBody({'sha': 'c2'});
+        if (p.endsWith('/git/commits')) return jsonBody({'sha': 'c2c2c2c2c2'});
         return jsonBody({});
       });
       ApprovalRequest? seen;
