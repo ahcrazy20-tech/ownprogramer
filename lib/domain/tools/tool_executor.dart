@@ -164,6 +164,9 @@ class ToolExecutor {
     this.pollInterval = const Duration(seconds: 4),
     this.versionExists,
     this.vulnScan,
+    this.lookupDocs,
+    this.loadSourceIndex,
+    this.saveSourceIndex,
   });
 
   /// Looks up vulnerabilities (null result = offline).
@@ -171,6 +174,14 @@ class ToolExecutor {
 
   /// Checks a dependency version in public registries (null = offline).
   final Future<bool?> Function(DepRef dep)? versionExists;
+
+  /// Fetches live docs / latest version from pub.dev, npm, PyPI, or GitHub.
+  final Future<String> Function(String ecosystem, String name)? lookupDocs;
+
+  /// Persistent disk cache callbacks for the source navigation index.
+  final Future<Map<String, String>?> Function(String sha)? loadSourceIndex;
+  final Future<void> Function(String sha, Map<String, String> files)?
+  saveSourceIndex;
 
   final GitHubService github;
   final RepoRef repo;
@@ -232,6 +243,8 @@ class ToolExecutor {
           return await _navigate(call.args, references: false);
         case ToolNames.checkDependencies:
           return await _checkDependencies();
+        case ToolNames.lookupPackageDocs:
+          return await _lookupDocs(call.args);
         case ToolNames.createOrUpdateFiles:
           return await _writeFiles(call.args, approve);
         case ToolNames.editFile:
@@ -519,11 +532,21 @@ class ToolExecutor {
 
   // ------------------------------------------------------------- navigation
 
-  /// Source texts of the repo (for symbol navigation), read once per ref.
+  /// Source texts of the repo (for symbol navigation), cached in memory and on disk by SHA.
   Future<Map<String, String>> _sourceTexts() async {
     final key = _ref;
     final cached = state.sourceCache;
     if (cached != null && state.sourceCacheRef == key) return cached;
+    String? sha;
+    try {
+      sha = await github.branchSha(repo, key);
+      final disk = await loadSourceIndex?.call(sha);
+      if (disk != null && disk.isNotEmpty) {
+        state.sourceCache = disk;
+        state.sourceCacheRef = key;
+        return disk;
+      }
+    } catch (_) {}
     final tree = await github.getTree(repo, ref: key);
     final files = tree
         .where((e) => RepoMap.isSource(e, includeTests: true))
@@ -537,7 +560,26 @@ class ToolExecutor {
     }
     state.sourceCache = out;
     state.sourceCacheRef = key;
+    if (sha != null) {
+      try {
+        await saveSourceIndex?.call(sha, out);
+      } catch (_) {}
+    }
     return out;
+  }
+
+  Future<ToolResult> _lookupDocs(Map<String, dynamic> a) async {
+    final fn = lookupDocs;
+    if (fn == null) {
+      return const ToolResult(
+        'Package docs lookup is not available.',
+        isError: true,
+      );
+    }
+    final ecosystem = _reqStr(a, 'ecosystem');
+    final name = _reqStr(a, 'name');
+    final result = await fn(ecosystem, name);
+    return ToolResult(result, isError: result.startsWith('ERROR:'));
   }
 
   Future<ToolResult> _navigate(
