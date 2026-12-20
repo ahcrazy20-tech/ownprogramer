@@ -134,5 +134,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "v1.0.${{ github.run_number }}" repopilot.apk
+          --repo "${{ github.repository }}"
+          --target "${{ github.sha }}"
           --title "RepoPilot 1.0.${{ github.run_number }}"
           --generate-notes --latest
