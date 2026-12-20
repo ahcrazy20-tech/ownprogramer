@@ -184,7 +184,7 @@ void main() {
   });
 
   test('default leader order is strongest-first free OpenRouter models', () {
-    expect(ModelConfig.defaultLeaderChain.first, 'lead-muse');
+    expect(ModelConfig.defaultLeaderChain.first, 'lead-glm');
     for (final id in ModelConfig.defaultLeaderChain) {
       final m = ModelConfig.defaults.firstWhere((x) => x.id == id);
       expect(m.model, endsWith(':free'));
