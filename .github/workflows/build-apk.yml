@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, 'claude/**', 'ai/**']
+    branches: [main, 'claude/**']
   pull_request:
   workflow_dispatch:
   # Every 5 days, touch the signing-key cache so GitHub does not evict it

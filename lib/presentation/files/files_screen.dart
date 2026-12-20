@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/l10n.dart';
 import '../../app/providers.dart';
 import '../../core/errors.dart';
-import '../../data/github/github_service.dart';
+import '../../data/github/upload_builder.dart';
 import '../../domain/entities.dart';
 import '../common/code_view.dart';
 
@@ -41,7 +39,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
     if (picked.isEmpty || !mounted) return;
 
     const maxBytes = 15 * 1024 * 1024;
-    final writes = <FileWrite>[];
+    final raw = <String, List<int>>{};
     for (final file in picked) {
       final size = file.lengthSync() ?? await file.length();
       if (size != null && size > maxBytes) {
@@ -58,19 +56,24 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
         }
         return;
       }
-      final bytes = await file.readAsBytes();
-      final target = _path.isEmpty ? file.name : '$_path/${file.name}';
-      final isBinary = bytes.contains(0);
-      if (!isBinary) {
-        try {
-          writes.add(FileWrite(target, utf8.decode(bytes)));
-          continue;
-        } on FormatException {
-          // Fall through to base64 upload.
-        }
-      }
-      writes.add(FileWrite(target, base64Encode(bytes), encoding: 'base64'));
+      raw[file.name] = await file.readAsBytes();
     }
+    final plan = buildUploadPlan(_path, raw);
+    if (plan.findings.isNotEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isAr
+                  ? 'تم إيقاف الرفع: فيه بيانات سرية محتملة (${plan.findings.join(', ')}).'
+                  : 'Upload blocked: possible secrets (${plan.findings.join(', ')}).',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    final writes = plan.writes;
 
     if (writes.isEmpty || !mounted) return;
     setState(() => _uploading = true);
