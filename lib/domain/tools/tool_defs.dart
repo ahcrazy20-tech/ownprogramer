@@ -37,6 +37,9 @@ class ToolNames {
   static const listPrComments = 'list_pr_comments';
   static const gitLog = 'git_log';
   static const think = 'think';
+  static const updatePlan = 'update_plan';
+  static const askUser = 'ask_user';
+  static const revertLastCommit = 'revert_last_commit';
 
   static const writes = {createOrUpdateFiles, editFile, deleteFile};
 }
@@ -301,6 +304,52 @@ final List<ToolSpec> workerTools = [
     ToolNames.gitLog,
     'Recent commits of the repo or of one file (why it changed and when).',
     _obj({'path': _str('File path (optional)')}),
+  ),
+  ToolSpec(
+    ToolNames.updatePlan,
+    'Keep a short checklist (max 12 steps) for a task that needs 3+ steps. Send the '
+    'WHOLE list each time with status todo|doing|done. The app shows it to the user '
+    'and repeats it in every request, so you never lose track after long outputs.',
+    _obj(
+      {
+        'items': {
+          'type': 'array',
+          'description': 'Ordered steps',
+          'items': _obj(
+            {
+              'text': _str('The step, one short line'),
+              'status': _str('todo, doing or done'),
+            },
+            ['text', 'status'],
+          ),
+        },
+      },
+      ['items'],
+    ),
+  ),
+  ToolSpec(
+    ToolNames.askUser,
+    'Ask the user ONE question with 2-4 short options when a wrong guess would be '
+    'costly (which approach, which file, destructive choice). The user can also '
+    'type another answer. Do not use it for things you can find out by reading.',
+    _obj(
+      {
+        'question': _str('The question, one sentence'),
+        'options': {
+          'type': 'array',
+          'description': '2-4 short answer options',
+          'items': {'type': 'string'},
+        },
+      },
+      ['question', 'options'],
+    ),
+  ),
+  ToolSpec(
+    ToolNames.revertLastCommit,
+    'Undo your most recent commit on the working ai/ branch by adding a new revert '
+    'commit (history is kept). Needs the user\'s approval. Use it when your last '
+    'change was wrong and a fix would be bigger than undoing it.',
+    _obj({'reason': _str('Why the commit is being undone')}, ['reason']),
   ),
   ToolSpec(
     ToolNames.remember,

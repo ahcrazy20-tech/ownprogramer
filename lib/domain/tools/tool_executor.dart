@@ -5,6 +5,7 @@ import '../../core/log_errors.dart';
 import '../../core/secret_scanner.dart';
 import '../../data/github/github_service.dart';
 import '../agent/approval.dart';
+import '../agent/task_plan.dart';
 import '../chat.dart';
 import '../entities.dart';
 import '../platform_scope.dart';
@@ -131,6 +132,9 @@ class SessionState {
   Map<String, String>? sourceCache;
   String? sourceCacheRef;
 
+  /// The worker's own checklist (update_plan), repeated in every request.
+  final TaskPlan taskPlan = TaskPlan();
+
   /// Keys of files already read in this turn, cleared on every commit.
   final Set<String> readThisTurn = {};
 }
@@ -167,7 +171,13 @@ class ToolExecutor {
     this.lookupDocs,
     this.loadSourceIndex,
     this.saveSourceIndex,
+    this.askUser,
   });
+
+  /// Shows a question with options to the user; returns the answer (null =
+  /// the user dismissed it or stopped the task).
+  final Future<String?> Function(String question, List<String> options)?
+  askUser;
 
   /// Looks up vulnerabilities (null result = offline).
   final Future<List<VulnFinding>?> Function(List<Dep> deps)? vulnScan;
@@ -279,6 +289,12 @@ class ToolExecutor {
           return await _gitLog(call.args);
         case ToolNames.think:
           return _think(call.args);
+        case ToolNames.updatePlan:
+          return _updatePlan(call.args);
+        case ToolNames.askUser:
+          return await _askUser(call.args);
+        case ToolNames.revertLastCommit:
+          return await _revertLastCommit(call.args, approve);
         default:
           return ToolResult('Unknown tool "${call.name}".', isError: true);
       }
@@ -463,6 +479,89 @@ class ToolExecutor {
     if (t.isEmpty) throw _BadArgs('"thought" is required.');
     state.log('think: ${_oneLine(t, 300)}');
     return const ToolResult('Noted. Continue with the next tool call.');
+  }
+
+  ToolResult _updatePlan(Map<String, dynamic> a) {
+    try {
+      state.taskPlan.update(a['items']);
+    } on FormatException catch (e) {
+      throw _BadArgs(e.message);
+    }
+    return ToolResult('Plan saved:\n${state.taskPlan.render()}');
+  }
+
+  Future<ToolResult> _askUser(Map<String, dynamic> a) async {
+    final q = _reqStr(a, 'question').trim();
+    final raw = a['options'];
+    final options = <String>[
+      if (raw is List)
+        for (final o in raw)
+          if ('$o'.trim().isNotEmpty) '$o'.trim(),
+    ].take(4).toList();
+    if (options.length < 2) {
+      throw _BadArgs('"options" needs 2-4 non-empty strings.');
+    }
+    final ask = askUser;
+    if (ask == null) {
+      return const ToolResult(
+        'The user cannot be asked here. Pick the most likely option, say which one you chose, and continue.',
+        isError: true,
+      );
+    }
+    final answer = await ask(q, options);
+    if (answer == null || answer.trim().isEmpty) {
+      state.log('ask_user: no answer');
+      return const ToolResult(
+        'The user did not answer. Pick the safest option, say which one, and continue.',
+      );
+    }
+    state.log('ask_user: ${_oneLine(q, 120)} -> ${_oneLine(answer, 80)}');
+    return ToolResult('User answered: ${answer.trim()}');
+  }
+
+  /// Adds a commit that restores the parent's tree on the working ai/ branch.
+  Future<ToolResult> _revertLastCommit(
+    Map<String, dynamic> a,
+    ApprovalHandler approve,
+  ) async {
+    final reason = _reqStr(a, 'reason');
+    final branch = state.workingBranch;
+    if (branch == null || !branch.startsWith('ai/')) {
+      return const ToolResult(
+        'There is no ai/ working branch in this chat to revert.',
+        isError: true,
+      );
+    }
+    final info = await github.headCommitInfo(repo, branch);
+    if (info.isBaseCommit) {
+      return const ToolResult(
+        'The branch has no commit of its own to revert.',
+        isError: true,
+      );
+    }
+    final message = 'Revert "${_oneLine(info.message, 70)}"';
+    final ok = await approve(
+      ApprovalRequest(
+        branch: branch,
+        commitMessage: '$message ($reason)',
+        changes: [
+          for (final f in info.files) FileChange(path: f, oldText: '', newText: ''),
+        ],
+      ),
+    );
+    if (!ok) {
+      return const ToolResult(
+        'The user rejected the revert. Do not retry it.',
+        isError: true,
+      );
+    }
+    final sha = await github.revertHeadCommit(repo, branch, message);
+    state.commitsThisTurn++;
+    state.readThisTurn.clear();
+    state.log('revert_last_commit: ${info.sha.substring(0, 7)} -> ${sha.substring(0, 7)} ($reason)');
+    return ToolResult(
+      'Reverted ${info.sha.substring(0, 7)} with commit ${sha.substring(0, 7)} on $branch. Files restored: ${info.files.join(', ')}. Re-read them before editing again.',
+    );
   }
 
   Future<ToolResult> _gitLog(Map<String, dynamic> a) async {
