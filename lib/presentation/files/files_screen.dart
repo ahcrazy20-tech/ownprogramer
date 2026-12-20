@@ -36,7 +36,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
     if (_uploading) return;
     final s = S.of(context);
     final isAr = s.isAr;
-    final picked = await FilePicker.platform.pickFiles();
+    final picked = await FilePicker.pickFiles();
     if (picked.isEmpty || !mounted) return;
 
     const maxBytes = 15 * 1024 * 1024;
