@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import '../../core/errors.dart';
 import '../../core/log_errors.dart';
 import '../../domain/apk_preview.dart';
+import '../../domain/screenshots.dart';
 import '../../domain/entities.dart';
 import '../../domain/issue_task.dart';
 import '../../domain/platform_scope.dart';
@@ -805,6 +806,23 @@ class GitHubService {
       final j = await _request('GET', '${_r(repo)}/actions/runs/${r.id}/artifacts')
           as Map;
       final hit = ApkPreview.pick((j['artifacts'] as List?) ?? const []);
+      if (hit != null) {
+        return ApkPreview(runUrl: r.url, artifactName: hit.$1, sizeBytes: hit.$2);
+      }
+    }
+    return null;
+  }
+
+  /// The completed run of [headSha] that uploaded the screenshots artifact
+  /// (failed runs count: the screenshots show what crashed).
+  Future<ApkPreview?> screenshotPreview(RepoRef repo, String headSha) async {
+    final runs = (await listRuns(repo, perPage: 50)).where(
+      (r) => r.headSha == headSha && r.isCompleted,
+    );
+    for (final r in runs) {
+      final j = await _request('GET', '${_r(repo)}/actions/runs/${r.id}/artifacts')
+          as Map;
+      final hit = ScreenshotWorkflow.pick((j['artifacts'] as List?) ?? const []);
       if (hit != null) {
         return ApkPreview(runUrl: r.url, artifactName: hit.$1, sizeBytes: hit.$2);
       }

@@ -23,12 +23,16 @@ ToolExecutor _exec(
   FakeAdapter adapter, {
   SessionState? state,
   Future<String?> Function(String, List<String>)? askUser,
+  Future<String> Function(String, List<String>)? explore,
+  bool readOnly = false,
 }) => ToolExecutor(
   github: GitHubService(dioWith(adapter)),
   repo: repo,
   state: state ?? SessionState(),
   notes: _Notes(),
   askUser: askUser,
+  explore: explore,
+  readOnly: readOnly,
 );
 
 Future<ToolResult> _call(
@@ -235,6 +239,67 @@ void main() {
         {'reason': 'x'},
       );
       expect(r.isError, isTrue);
+    });
+  });
+
+  group('explore', () {
+    test('passes the question and returns the helper answer', () async {
+      String? seen;
+      final e = _exec(
+        FakeAdapter((_) => jsonBody({})),
+        explore: (q, p) async {
+          seen = '$q|${p.join(',')}';
+          return 'lib/a.dart:3 handles it';
+        },
+      );
+      final r = await _call(e, ToolNames.explore, {
+        'question': 'Where is greet?',
+        'paths': ['lib'],
+      });
+      expect(seen, 'Where is greet?|lib');
+      expect(r.content, contains('lib/a.dart:3'));
+    });
+
+    test('is an error without a handler and an empty answer is explained', () async {
+      final none = await _call(
+        _exec(FakeAdapter((_) => jsonBody({}))),
+        ToolNames.explore,
+        {'question': 'x'},
+      );
+      expect(none.isError, isTrue);
+      final empty = await _call(
+        _exec(FakeAdapter((_) => jsonBody({})), explore: (q, p) async => ' '),
+        ToolNames.explore,
+        {'question': 'x'},
+      );
+      expect(empty.content, contains('nothing conclusive'));
+    });
+
+    test('read-only executor refuses writes, reverts and delegation', () async {
+      final e = _exec(
+        FakeAdapter((_) => jsonBody({})),
+        readOnly: true,
+        explore: (q, p) async => 'x',
+      );
+      for (final name in [
+        ToolNames.editFile,
+        ToolNames.createOrUpdateFiles,
+        ToolNames.openPullRequest,
+        ToolNames.revertLastCommit,
+        ToolNames.explore,
+      ]) {
+        final r = await _call(e, name, {'question': 'x'});
+        expect(r.isError, isTrue, reason: name);
+        expect(r.content, contains('read-only'), reason: name);
+      }
+    });
+
+    test('exploreTools holds only read tools', () {
+      final names = exploreTools.map((t) => t.name).toSet();
+      expect(names, contains(ToolNames.readFile));
+      expect(names, isNot(contains(ToolNames.editFile)));
+      expect(names, isNot(contains(ToolNames.explore)));
+      expect(names.every(ToolNames.readOnly.contains), isTrue);
     });
   });
 }

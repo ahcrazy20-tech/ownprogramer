@@ -274,6 +274,11 @@ class S {
     'فتحت PR رقم #$n بيضيف مهمة مجدولة ($when). ادمجه عشان تشتغل. المهمة بتستهلك حصة الموديل في كل تشغيل.',
     'Opened PR #$n adding a scheduled task ($when). Merge it to activate. Each run spends model quota.',
   );
+  String get screenshots => _t('شوف لقطات الشاشة', 'View screenshots');
+  String get noScreenshots => _t(
+    'مفيش لقطات شاشة للـ PR ده لسه (محتاج workflow اللقطات يشتغل).',
+    'No screenshots for this PR yet (the screenshots workflow must run).',
+  );
   String get testBuild => _t('نزّل APK للتجربة', 'Download test APK');
   String get noTestBuild => _t(
     'مفيش APK جاهز للـ PR ده لسه (الـ CI لازم ينجح ويرفع الـ APK).',
@@ -359,6 +364,8 @@ class S {
     'get_run_status' => _t('حالة التشغيل', 'Run status'),
     'get_run_logs' => _t('لوج التشغيل', 'Run logs'),
     'remember' => _t('حفظ ملاحظة', 'Save note'),
+    'add_screenshot_workflow' => _t('إضافة لقطات شاشة من CI', 'Add CI screenshots'),
+    'explore' => _t('استكشاف الكود', 'Explore code'),
     'update_plan' => _t('تحديث الخطة', 'Update plan'),
     'ask_user' => _t('سؤال ليك', 'Question for you'),
     'revert_last_commit' => _t('التراجع عن آخر commit', 'Revert last commit'),

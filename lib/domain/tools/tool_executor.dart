@@ -10,6 +10,7 @@ import '../chat.dart';
 import '../entities.dart';
 import '../platform_scope.dart';
 import '../repomap/code_nav.dart';
+import '../screenshots.dart';
 import '../test_first.dart';
 import '../repomap/repo_map.dart';
 import '../security/dep_scan.dart';
@@ -172,7 +173,16 @@ class ToolExecutor {
     this.loadSourceIndex,
     this.saveSourceIndex,
     this.askUser,
+    this.explore,
+    this.readOnly = false,
   });
+
+  /// Runs a read-only investigation in a fresh context and returns its
+  /// findings (see the `explore` tool).
+  final Future<String> Function(String question, List<String> paths)? explore;
+
+  /// Only [ToolNames.readOnly] tools run (explorer sub-agent).
+  final bool readOnly;
 
   /// Shows a question with options to the user; returns the answer (null =
   /// the user dismissed it or stopped the task).
@@ -239,8 +249,18 @@ class ToolExecutor {
         isError: true,
       );
     }
+    if (readOnly && !ToolNames.readOnly.contains(call.name)) {
+      return ToolResult(
+        'Tool "${call.name}" is not available here: this helper is read-only.',
+        isError: true,
+      );
+    }
     try {
       switch (call.name) {
+        case ToolNames.explore:
+          return await _explore(call.args);
+        case ToolNames.addScreenshotWorkflow:
+          return await _addScreenshotWorkflow(approve);
         case ToolNames.listFiles:
           return await _listFiles(call.args);
         case ToolNames.readFile:
@@ -479,6 +499,52 @@ class ToolExecutor {
     if (t.isEmpty) throw _BadArgs('"thought" is required.');
     state.log('think: ${_oneLine(t, 300)}');
     return const ToolResult('Noted. Continue with the next tool call.');
+  }
+
+  Future<ToolResult> _addScreenshotWorkflow(ApprovalHandler approve) async {
+    final branch = _checkedBranch();
+    final root = await github.listDirectory(repo, '', ref: branch);
+    final kind = ScreenshotWorkflow.kindFor(root.map((e) => e.name));
+    if (kind == null) {
+      return const ToolResult(
+        'This does not look like a Flutter or Gradle Android project (no pubspec.yaml or Gradle files in the root), so no screenshot workflow was added.',
+        isError: true,
+      );
+    }
+    return _writeFiles({
+      'commit_message': 'Add emulator screenshot workflow',
+      'files': [
+        {
+          'path': ScreenshotWorkflow.path,
+          'content': ScreenshotWorkflow.yamlFor(kind),
+        },
+      ],
+    }, approve);
+  }
+
+  Future<ToolResult> _explore(Map<String, dynamic> a) async {
+    final q = _reqStr(a, 'question').trim();
+    final paths = <String>[
+      if (a['paths'] is List)
+        for (final p in a['paths'] as List)
+          if ('$p'.trim().isNotEmpty) '$p'.trim(),
+    ].take(8).toList();
+    final run = explore;
+    if (run == null) {
+      return const ToolResult(
+        'explore is not available here. Read the files yourself.',
+        isError: true,
+      );
+    }
+    final answer = (await run(q, paths)).trim();
+    state.log('explore: ${_oneLine(q, 100)} -> ${answer.length} chars');
+    return ToolResult(
+      answer.isEmpty
+          ? 'The helper found nothing conclusive. Read the files yourself.'
+          : answer.length > 4000
+          ? '${answer.substring(0, 4000)}\n… (cut)'
+          : answer,
+    );
   }
 
   ToolResult _updatePlan(Map<String, dynamic> a) {

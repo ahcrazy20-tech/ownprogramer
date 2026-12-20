@@ -37,11 +37,26 @@ class ToolNames {
   static const listPrComments = 'list_pr_comments';
   static const gitLog = 'git_log';
   static const think = 'think';
+  static const explore = 'explore';
+  static const addScreenshotWorkflow = 'add_screenshot_workflow';
   static const updatePlan = 'update_plan';
   static const askUser = 'ask_user';
   static const revertLastCommit = 'revert_last_commit';
 
   static const writes = {createOrUpdateFiles, editFile, deleteFile};
+
+  /// Tools the read-only explorer sub-agent may use.
+  static const readOnly = {
+    listFiles,
+    readFile,
+    readFiles,
+    searchCode,
+    findReferences,
+    goToDefinition,
+    fileOutline,
+    gitLog,
+    think,
+  };
 }
 
 /// All worker tools, defined once. Providers adapt this list to their format.
@@ -306,6 +321,33 @@ final List<ToolSpec> workerTools = [
     _obj({'path': _str('File path (optional)')}),
   ),
   ToolSpec(
+    ToolNames.explore,
+    'Delegate a read-only investigation to a helper with a fresh context. It reads '
+    'and searches the repo (up to 8 steps) and returns a short answer with file '
+    'paths and line numbers. Use it for "where is X handled / how does Y work / '
+    'which files must change" instead of reading many files yourself: it keeps '
+    'your context small. It cannot edit anything.',
+    _obj(
+      {
+        'question': _str('A specific question about the code'),
+        'paths': {
+          'type': 'array',
+          'description': 'Optional files or folders to start from',
+          'items': {'type': 'string'},
+        },
+      },
+      ['question'],
+    ),
+  ),
+  ToolSpec(
+    ToolNames.addScreenshotWorkflow,
+    'Add a CI workflow to the working branch that builds the Android debug APK, '
+    'runs it in an emulator and uploads screenshots of the running app to the PR '
+    'run (the user sees them from the PR screen). Works for Flutter and Gradle '
+    'Android projects. Needs the user\'s approval like any write.',
+    _obj({}),
+  ),
+  ToolSpec(
     ToolNames.updatePlan,
     'Keep a short checklist (max 12 steps) for a task that needs 3+ steps. Send the '
     'WHOLE list each time with status todo|doing|done. The app shows it to the user '
@@ -356,4 +398,10 @@ final List<ToolSpec> workerTools = [
     'Save a short, durable note about this repo (stack, build commands, conventions).',
     _obj({'note': _str('One or two sentences')}, ['note']),
   ),
+];
+
+/// The explorer sub-agent's tools: read-only, and no further delegation.
+final List<ToolSpec> exploreTools = [
+  for (final t in workerTools)
+    if (ToolNames.readOnly.contains(t.name)) t,
 ];

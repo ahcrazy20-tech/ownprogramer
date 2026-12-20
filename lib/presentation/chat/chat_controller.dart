@@ -23,6 +23,7 @@ import '../../domain/agent/approval.dart';
 import '../../domain/agent/auto_merge.dart';
 import '../../domain/agent/context_builder.dart';
 import '../../domain/chat.dart';
+import '../../domain/llm/llm_provider.dart';
 import '../../domain/pr_lessons.dart';
 import '../../domain/supervisor/supervisor.dart';
 import '../../domain/entities.dart';
@@ -449,6 +450,8 @@ class ChatController extends Notifier<ChatState> {
         saveSourceIndex: (sha, files) =>
             indexStore.write(repo.fullName, sha, files),
         askUser: _askUser,
+        explore: (q, paths) =>
+            _explore(gh, workers, router, tier, small, q, paths),
       );
       final langName = settings.languageCode == 'ar'
           ? 'Arabic (Egyptian dialect is fine)'
@@ -1079,6 +1082,75 @@ class ChatController extends Notifier<ChatState> {
     } on GitHubException {
       return '(file tree unavailable; use list_files)';
     }
+  }
+
+  /// Read-only helper with a fresh context: its tool results never enter the
+  /// worker's history, only the short answer does.
+  Future<String> _explore(
+    GitHubService gh,
+    List<LlmProvider> workers,
+    RouterStore router,
+    TaskTier tier,
+    bool small,
+    String question,
+    List<String> paths,
+  ) async {
+    final settings = ref.read(settingsProvider);
+    final sub = SessionState()..workingBranch = _session.workingBranch;
+    sub.sourceCache = _session.sourceCache;
+    sub.sourceCacheRef = _session.sourceCacheRef;
+    final executor = ToolExecutor(
+      github: gh,
+      repo: repo,
+      state: sub,
+      notes: ref.read(notesStoreProvider),
+      maxFileChars: small ? 6000 : 15000,
+      readOnly: true,
+    );
+    final loop = AgentLoop(
+      providers: workers,
+      executor: executor,
+      tools: exploreTools,
+      maxToolCalls: 8,
+      requestTokenLimit: (id) =>
+          router.learnedRequestLimit(id) ??
+          knownRequestLimit(settings.modelById(id)),
+    );
+    final history = <ChatMessage>[
+      ChatMessage.user(
+        paths.isEmpty
+            ? question
+            : '$question\nStart from: ${paths.join(', ')}',
+      ),
+    ];
+    final system = ContextBuilder.explorerPrompt(
+      repo: repo,
+      tree: small ? _leanTree(_tree ?? '') : (_tree ?? ''),
+      languageName: settings.languageCode == 'ar'
+          ? 'Arabic (Egyptian dialect is fine)'
+          : 'English',
+    );
+    await loop.run(
+      history: history,
+      systemPrompt: () => system,
+      approve: (_) async => false,
+      isCancelled: () => _cancelled,
+      onEvent: (e) {
+        // Only accounting reaches the chat; the helper's messages do not.
+        if (e is AgentUsageEvent || e is AgentRequestStarted) {
+          _onEvent(e, router, tier);
+        }
+      },
+    );
+    _session.sourceCache = sub.sourceCache;
+    _session.sourceCacheRef = sub.sourceCacheRef;
+    for (var i = history.length - 1; i >= 0; i--) {
+      final m = history[i];
+      if (m.role == ChatRole.assistant && m.text.trim().isNotEmpty) {
+        return m.text;
+      }
+    }
+    return '';
   }
 
   Future<String?> _askUser(String question, List<String> options) {
