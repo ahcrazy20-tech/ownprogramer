@@ -131,9 +131,12 @@ class ModelConfig {
     'lead-gemma',
   ];
 
-  /// Default worker order: high request limits first.
+  /// Default worker order: reliable free models with strong tool calling first.
   static const defaultWorkerChain = [
     'gemini-lite',
+    'groq-kimi',
+    'groq-llama',
+    'openrouter',
     'mistral',
     'nvidia',
     'gemini',
@@ -157,11 +160,12 @@ class ModelConfig {
     ),
     ModelConfig(
       id: 'openrouter',
-      label: 'OpenRouter',
+      label: 'OpenRouter Free',
       kind: ProviderKind.openai,
-      model: 'openrouter/auto',
+      model: 'openrouter/free',
       keyRef: 'openrouter',
       baseUrl: 'https://openrouter.ai/api/v1',
+      dailyLimit: 50,
     ),
     ModelConfig(
       id: 'mistral',
@@ -181,9 +185,27 @@ class ModelConfig {
     ),
     ModelConfig(
       id: 'groq',
-      label: 'Groq',
+      label: 'Groq (GPT-OSS 120B)',
       kind: ProviderKind.openai,
       model: 'openai/gpt-oss-120b',
+      keyRef: 'groq',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      dailyLimit: 1000,
+    ),
+    ModelConfig(
+      id: 'groq-kimi',
+      label: 'Groq (Kimi K2)',
+      kind: ProviderKind.openai,
+      model: 'moonshotai/kimi-k2-instruct-0905',
+      keyRef: 'groq',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      dailyLimit: 1000,
+    ),
+    ModelConfig(
+      id: 'groq-llama',
+      label: 'Groq (Llama 3.3 70B)',
+      kind: ProviderKind.openai,
+      model: 'llama-3.3-70b-versatile',
       keyRef: 'groq',
       baseUrl: 'https://api.groq.com/openai/v1',
       dailyLimit: 1000,
@@ -218,7 +240,7 @@ class ModelConfig {
     ),
     ModelConfig(
       id: 'github-models',
-      label: 'GitHub Models',
+      label: 'GitHub Models (Retired)',
       kind: ProviderKind.openai,
       model: 'openai/gpt-4.1',
       keyRef: 'github-models',

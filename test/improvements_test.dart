@@ -197,11 +197,11 @@ void main() {
     });
 
     test(
-      'OpenRouter default is the stable auto router, not a pinned model',
+      'OpenRouter default is the stable free auto router, not a pinned model',
       () {
         expect(
           ModelConfig.defaults.firstWhere((m) => m.id == 'openrouter').model,
-          'openrouter/auto',
+          'openrouter/free',
         );
       },
     );

@@ -1,8 +1,13 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../app/providers.dart';
+import '../../core/errors.dart';
+import '../../data/github/github_service.dart';
 import '../../domain/entities.dart';
 import '../common/code_view.dart';
 
@@ -21,10 +26,88 @@ class FilesScreen extends ConsumerStatefulWidget {
 
 class _FilesScreenState extends ConsumerState<FilesScreen> {
   String _path = '';
+  bool _uploading = false;
 
   void _up() {
     final i = _path.lastIndexOf('/');
     setState(() => _path = i < 0 ? '' : _path.substring(0, i));
+  }
+
+  Future<void> _uploadFiles() async {
+    if (_uploading) return;
+    final s = S.of(context);
+    final isAr = s.isAr;
+    final picked = await FilePicker.pickFiles();
+    if (picked.isEmpty || !mounted) return;
+
+    const maxBytes = 15 * 1024 * 1024;
+    final writes = <FileWrite>[];
+    for (final file in picked) {
+      final size = file.lengthSync() ?? await file.length();
+      if (size != null && size > maxBytes) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                isAr
+                    ? 'الملف ${file.name} أكبر من 15 ميجا.'
+                    : '${file.name} exceeds the 15 MB limit.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      final bytes = await file.readAsBytes();
+      final target = _path.isEmpty ? file.name : '$_path/${file.name}';
+      final isBinary = bytes.contains(0);
+      if (!isBinary) {
+        try {
+          writes.add(FileWrite(target, utf8.decode(bytes)));
+          continue;
+        } on FormatException {
+          // Fall through to base64 upload.
+        }
+      }
+      writes.add(FileWrite(target, base64Encode(bytes), encoding: 'base64'));
+    }
+
+    if (writes.isEmpty || !mounted) return;
+    setState(() => _uploading = true);
+    try {
+      final gh = ref.read(githubProvider);
+      if (gh == null) throw GitHubAuthException('Not signed in to GitHub.');
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final branch = 'ai/upload-$stamp';
+      await gh.createBranch(widget.repo.ref, branch);
+      final label = writes.length == 1
+          ? 'Upload ${writes.first.path}'
+          : 'Upload ${writes.length} files';
+      await gh.commitFiles(widget.repo.ref, branch, writes, label);
+      final pr = await gh.openPullRequest(
+        widget.repo.ref,
+        title: label,
+        body: writes.map((w) => '- `${w.path}`').join('\n'),
+        head: branch,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'تم رفع ${writes.length} ملف وفتح PR #${pr.number}'
+                : 'Uploaded ${writes.length} file(s) and opened PR #${pr.number}',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.error('$e'))),
+      );
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
   }
 
   @override
@@ -49,6 +132,17 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
                   onPressed: _up,
                 ),
           actions: [
+            IconButton(
+              tooltip: s.isAr ? 'رفع ملفات' : 'Upload files',
+              icon: _uploading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.upload_file),
+              onPressed: _uploading ? null : _uploadFiles,
+            ),
             IconButton(
               icon: const Icon(Icons.refresh),
               onPressed: () =>
