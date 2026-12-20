@@ -10,10 +10,12 @@ import '../../domain/issue_task.dart';
 import '../../domain/platform_scope.dart';
 
 /// Pending change for [GitHubService.commitFiles]. `content == null` deletes.
+/// Set [encoding] to `'base64'` when uploading binary files.
 class FileWrite {
-  const FileWrite(this.path, this.content);
+  const FileWrite(this.path, this.content, {this.encoding = 'utf-8'});
   final String path;
   final String? content;
+  final String encoding;
 }
 
 /// Thin REST client over the GitHub API with rate-limit handling.
@@ -355,7 +357,7 @@ class GitHubService {
         final blob = await _request(
           'POST',
           '${_r(repo)}/git/blobs',
-          body: {'content': w.content, 'encoding': 'utf-8'},
+          body: {'content': w.content, 'encoding': w.encoding},
         ) as Map;
         entries.add({
           'path': path,
