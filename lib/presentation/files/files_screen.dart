@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../app/providers.dart';
+import '../../core/errors.dart';
 import '../../data/github/github_service.dart';
 import '../../domain/entities.dart';
 import '../common/code_view.dart';
@@ -74,7 +75,8 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
     if (writes.isEmpty || !mounted) return;
     setState(() => _uploading = true);
     try {
-      final gh = requireGitHub(ref);
+      final gh = ref.read(githubProvider);
+      if (gh == null) throw GitHubAuthException('Not signed in to GitHub.');
       final stamp = DateTime.now().millisecondsSinceEpoch;
       final branch = 'ai/upload-$stamp';
       await gh.createBranch(widget.repo.ref, branch);
