@@ -373,7 +373,11 @@ class ChatController extends Notifier<ChatState> {
       }
       _tree ??= await _loadTree(gh);
       _repoMap ??= await loadRepoMap(gh, repo, ref.read(repoMapStoreProvider));
-      _projectContext ??= await loadProjectContext(gh, repo);
+      // Questions never need the pre-read project files; skipping them saves
+      // GitHub requests and thousands of prompt tokens on every message.
+      if (tier != TaskTier.light) {
+        _projectContext ??= await loadProjectContext(gh, repo);
+      }
       _session.testFirst = settings.testFirst;
       final notesStore = ref.read(notesStoreProvider);
       if (!_scopeLoaded) {
@@ -462,8 +466,10 @@ class ChatController extends Notifier<ChatState> {
         repoName: repo.fullName,
         tree: _tree!,
         notes: notes,
-        repoMap: small ? '' : (_repoMap ?? ''),
-        projectContext: small ? '' : (_projectContext ?? ''),
+        repoMap: small ? '' : _mapFor(tier),
+        projectContext: small || tier == TaskTier.light
+            ? ''
+            : (_projectContext ?? ''),
         commitsThisTurn: () => _session.commitsThisTurn,
         fetchDiff: () => gh.diffAgainstDefault(repo, _session.workingBranch!),
         allowLargeChange: () => _session.allowLargeChange,
@@ -508,8 +514,10 @@ class ChatController extends Notifier<ChatState> {
             leaderPlan: small && plan.length > 1200
                 ? plan.substring(0, 1200)
                 : plan,
-            repoMap: small ? '' : (_repoMap ?? ''),
-            projectContext: small ? '' : (_projectContext ?? ''),
+            repoMap: small ? '' : _mapFor(tier),
+            projectContext: small || tier == TaskTier.light
+                ? ''
+                : (_projectContext ?? ''),
             bugFixTest: _session.requireTest,
             testFirst: settings.testFirst,
             platformScope: _session.platformScope,
@@ -1032,6 +1040,16 @@ class ChatController extends Notifier<ChatState> {
     } on AppException {
       _note(s.autoMergeStopped(s.whyNotMergeable));
     }
+  }
+
+  /// Light tasks (questions) get a short slice of the code map so the first
+  /// request stays small; edits get the whole map.
+  String _mapFor(TaskTier tier) {
+    final map = _repoMap ?? '';
+    const lightCap = 6000;
+    return tier == TaskTier.light && map.length > lightCap
+        ? '${map.substring(0, lightCap)}\n... (map truncated; use search/read tools)'
+        : map;
   }
 
   void _recordFailure(RouterStore router, String id, TaskTier tier, Object e) {

@@ -19,6 +19,10 @@ class SecureStore {
     if ((v == null || v.isEmpty) && ref == 'github-models') {
       return githubToken();
     }
+    // The leader's own OpenRouter slot reuses the main key until set.
+    if ((v == null || v.isEmpty) && ref == 'openrouter#leader') {
+      return _s.read(key: _ai('openrouter'));
+    }
     return v;
   }
   Future<void> setAiKey(String ref, String? v) => _write(_ai(ref), v);

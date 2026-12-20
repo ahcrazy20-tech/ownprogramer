@@ -72,15 +72,38 @@ class ModelConfig {
       .map((e) => ModelConfig.fromJson(Map<String, dynamic>.from(e as Map)))
       .toList();
 
+  /// Separate OpenRouter key slot for the leader (planning/review) so its
+  /// daily quota is independent from the worker's. Falls back to the main
+  /// `openrouter` key until a second key is saved.
+  static const leaderKeyRef = 'openrouter#leader';
+
   /// Strongest free OpenRouter models first (verified listed as free on
   /// openrouter.ai on 2026-12-13). They need an OpenRouter key.
   static const leaderPresets = <ModelConfig>[
+    ModelConfig(
+      id: 'lead-glm',
+      label: 'Leader: GLM 5.3',
+      kind: ProviderKind.openai,
+      model: 'z-ai/glm-5.3:free',
+      keyRef: leaderKeyRef,
+      baseUrl: 'https://openrouter.ai/api/v1',
+      dailyLimit: 50,
+    ),
+    ModelConfig(
+      id: 'lead-intellect',
+      label: 'Leader: INTELLECT-4',
+      kind: ProviderKind.openai,
+      model: 'prime-intellect/intellect-4:free',
+      keyRef: leaderKeyRef,
+      baseUrl: 'https://openrouter.ai/api/v1',
+      dailyLimit: 50,
+    ),
     ModelConfig(
       id: 'lead-muse',
       label: 'Leader: Meta Muse Ember 1.1',
       kind: ProviderKind.openai,
       model: 'meta/muse-ember-1.1:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -89,7 +112,7 @@ class ModelConfig {
       label: 'Leader: Nemotron 3 Ultra',
       kind: ProviderKind.openai,
       model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -98,7 +121,7 @@ class ModelConfig {
       label: 'Leader: Nemotron 3.5 Super',
       kind: ProviderKind.openai,
       model: 'nvidia/nemotron-3.5-super-vl:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -107,7 +130,7 @@ class ModelConfig {
       label: 'Leader: Recursive Flint 1.1',
       kind: ProviderKind.openai,
       model: 'recursive/flint-v1.1:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -116,7 +139,7 @@ class ModelConfig {
       label: 'Leader: Gemma 4 31B',
       kind: ProviderKind.openai,
       model: 'google/gemma-4-31b-it:free',
-      keyRef: 'openrouter',
+      keyRef: leaderKeyRef,
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -124,8 +147,10 @@ class ModelConfig {
 
   /// Default leader order, strongest first.
   static const defaultLeaderChain = [
-    'lead-muse',
+    'lead-glm',
     'lead-nemotron-ultra',
+    'lead-muse',
+    'lead-intellect',
     'lead-nemotron-super',
     'lead-flint',
     'lead-gemma',
@@ -133,6 +158,8 @@ class ModelConfig {
 
   /// Default worker order: reliable free models with strong tool calling first.
   static const defaultWorkerChain = [
+    'deepseek',
+    'gemini-hydrogen',
     'gemini-lite',
     'groq-kimi',
     'groq-llama',
@@ -174,6 +201,13 @@ class ModelConfig {
       model: 'mistral-large-latest',
       keyRef: 'mistral',
       baseUrl: 'https://api.mistral.ai/v1',
+    ),
+    ModelConfig(
+      id: 'gemini-hydrogen',
+      label: 'Gemini 4 Hydrogen',
+      kind: ProviderKind.gemini,
+      model: 'gemini-4-hydrogen',
+      keyRef: 'gemini',
     ),
     ModelConfig(
       id: 'gemini-lite',
@@ -265,3 +299,37 @@ int? knownRequestLimit(ModelConfig m) =>
     m.baseUrl.contains('api.groq.com') || m.baseUrl.contains('models.github.ai')
     ? 8000
     : null;
+
+/// Context window (tokens) we know of for a model, or null if unknown.
+/// Used to send big tasks to long-context models first.
+int? knownContextWindow(ModelConfig m) {
+  final id = m.model.toLowerCase();
+  if (m.kind == ProviderKind.gemini) return 1000000;
+  if (m.baseUrl.contains('api.deepseek.com')) return 1000000;
+  if (m.baseUrl.contains('openrouter.ai')) {
+    if (id.contains('glm-5') ||
+        id.contains('nemotron-3') ||
+        id.contains('intellect-4') ||
+        id.contains('muse-ember')) {
+      return 1000000;
+    }
+    if (id.contains('flint') || id.contains('gemma-4')) return 262000;
+    if (id == 'openrouter/free') return 200000;
+  }
+  if (m.baseUrl.contains('api.groq.com')) return 128000;
+  return null;
+}
+
+/// Models with at least this much context are preferred for hard tasks.
+const bigContextTokens = 200000;
+
+/// Stable-partitions [ids] so long-context models come first (order kept
+/// within each group). Models with unknown context stay in the second group.
+List<String> preferLongContext(
+  List<String> ids,
+  ModelConfig Function(String) byId,
+) {
+  bool big(String id) =>
+      (knownContextWindow(byId(id)) ?? 0) >= bigContextTokens;
+  return [...ids.where(big), ...ids.where((id) => !big(id))];
+}
