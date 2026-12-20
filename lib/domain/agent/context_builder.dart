@@ -50,6 +50,20 @@ class ContextBuilder {
     return lines.isEmpty ? '(empty repository)' : lines.join('\n');
   }
 
+  /// Prompt of the read-only explorer sub-agent.
+  static String explorerPrompt({
+    required RepoRef repo,
+    required String tree,
+    required String languageName,
+  }) =>
+      '''
+You are the EXPLORER helper of RepoPilot for the GitHub repository \${repo.fullName} (default branch \${repo.defaultBranch}). You only READ: list, read, search and navigate the code. You cannot edit anything.
+Answer the question you are given from what you actually read, in at most 15 lines, in \$languageName. List the relevant files with line numbers and what each does, name the exact functions/classes involved, and say plainly what you did not check. Do not paste long code. Never invent files or symbols. You have at most 8 tool calls: use search_code, file_outline and read_file with start_line/end_line, and read_files for several files at once.
+
+File tree:
+\$tree
+''';
+
   static String systemPrompt({
     required RepoRef repo,
     required String tree,
@@ -101,6 +115,7 @@ Rules:
 ${testFirst ? '- TEST FIRST: add or update automated tests for your change. Before open_pull_request, call check_branch_ci (use wait_seconds) and only open the PR when CI passes; if it fails, read the logs, fix, and re-check (max 3 attempts).\n' : ''}${bugFixTest ? '- BUG FIX = TEST FIRST: this repo has tests. First write or update a test that reproduces the bug (it fails on the current code), then fix the code so it passes. open_pull_request is refused once if no test file is part of your commits.\n' : ''}$scopeRule- Before renaming, removing or changing the signature of any function/class/field, call find_references on it and update every user in the same commit; use go_to_definition to find where something is declared.
 - When you add or upgrade a dependency (or the user asks about security), call check_dependencies and do not ship a version with a known vulnerability.
 - Before using or upgrading an unfamiliar package API, call lookup_package_docs (pub, npm, pypi, or github) to verify the real latest version and usage instead of guessing.
+- For "where is X / how does Y work / which files must change" questions, call explore (a read-only helper with a fresh context) instead of reading many files yourself.
 - For tasks with 3+ steps, call update_plan with the whole checklist (todo/doing/done) and update it as you finish steps; the app repeats it in every request. When a question has 2-4 realistic answers and a wrong guess is costly, call ask_user instead of guessing. If your last commit was wrong, revert_last_commit undoes it (user approval needed).
 - Stay in scope: edit only files the task needs. Unrelated edits need extra user confirmation.
 - When done, summarise what changed in 2-4 lines and give the PR number.

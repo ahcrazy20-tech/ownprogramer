@@ -359,6 +359,7 @@ class S {
     'get_run_status' => _t('حالة التشغيل', 'Run status'),
     'get_run_logs' => _t('لوج التشغيل', 'Run logs'),
     'remember' => _t('حفظ ملاحظة', 'Save note'),
+    'explore' => _t('استكشاف الكود', 'Explore code'),
     'update_plan' => _t('تحديث الخطة', 'Update plan'),
     'ask_user' => _t('سؤال ليك', 'Question for you'),
     'revert_last_commit' => _t('التراجع عن آخر commit', 'Revert last commit'),

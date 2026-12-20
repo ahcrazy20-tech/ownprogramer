@@ -1170,6 +1170,7 @@ class ToolCard extends StatelessWidget {
       case ToolNames.think:
         return '${a['thought'] ?? ''}';
       case ToolNames.askUser:
+      case ToolNames.explore:
         return '${a['question'] ?? ''}';
       case ToolNames.revertLastCommit:
         return '${a['reason'] ?? ''}';
