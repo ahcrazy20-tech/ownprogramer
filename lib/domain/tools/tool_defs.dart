@@ -19,6 +19,7 @@ class ToolNames {
   static const findReferences = 'find_references';
   static const goToDefinition = 'go_to_definition';
   static const checkDependencies = 'check_dependencies';
+  static const lookupPackageDocs = 'lookup_package_docs';
   static const createOrUpdateFiles = 'create_or_update_files';
   static const editFile = 'edit_file';
   static const deleteFile = 'delete_file';
@@ -90,6 +91,19 @@ final List<ToolSpec> workerTools = [
     'requirements.txt, Gradle files) against the OSV vulnerability database. '
     'Call it when you add or upgrade a dependency, or when asked for a security check.',
     _obj({}),
+  ),
+  ToolSpec(
+    ToolNames.lookupPackageDocs,
+    'Fetch live latest version, SDK constraints, dependencies and README excerpt '
+    'for a package from pub.dev, npm, PyPI, or a GitHub repo README. Call it '
+    'before adding, upgrading or using an unfamiliar package API.',
+    _obj(
+      {
+        'ecosystem': _str('Registry: "pub", "npm", "pypi", or "github"'),
+        'name': _str('Package name (or "owner/repo" for github)'),
+      },
+      ['ecosystem', 'name'],
+    ),
   ),
   ToolSpec(
     ToolNames.createOrUpdateFiles,

@@ -59,6 +59,14 @@ jobs:
         if: ${{ hashFiles('package.json') != '' }}
         with:
           node-version: '20'
+      - uses: actions/setup-python@v5
+        if: ${{ hashFiles('pyproject.toml', 'requirements.txt') != '' }}
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        if: ${{ hashFiles('go.mod') != '' }}
+        with:
+          go-version: 'stable'
       - name: Run the agent
         env:
           REPOPILOT_LLM_KEY: ${{ secrets.REPOPILOT_LLM_KEY }}
@@ -86,8 +94,15 @@ jobs:
     if (set.contains('pubspec.yaml')) {
       return 'flutter pub get && flutter analyze && flutter test';
     }
-    if (has('gradlew')) return 'chmod +x ./gradlew && ./gradlew assembleDebug --no-daemon';
+    if (has('gradlew')) {
+      return 'chmod +x ./gradlew && ./gradlew assembleDebug --no-daemon';
+    }
     if (set.contains('package.json')) return 'npm ci && npm test --if-present';
+    if (set.contains('pyproject.toml') || set.contains('requirements.txt')) {
+      return 'pytest';
+    }
+    if (set.contains('go.mod')) return 'go test ./...';
+    if (set.contains('Cargo.toml')) return 'cargo test';
     return '';
   }
 

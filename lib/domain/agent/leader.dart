@@ -87,12 +87,19 @@ class Leader {
     );
   }
 
+  static String _cap(String text, int max) {
+    final t = text.trim();
+    return t.length <= max ? t : '${t.substring(0, max)}\n[truncated]';
+  }
+
   Future<LeaderReply> plan({
     required String languageName,
     required String repo,
     required String tree,
     required String notes,
     required String request,
+    String repoMap = '',
+    String projectContext = '',
   }) {
     final system =
         '''
@@ -100,14 +107,20 @@ You are the LEAD engineer supervising a faster worker model that edits the GitHu
 Write a SHORT implementation plan (max 220 words, no code):
 1. Goal in one line, and the user's explicit limits (platform such as "Android only", files not to touch, no merge). Limits are binding: never plan work outside them.
 2. Numbered steps (max 8). Think about the root cause first, not only the symptom.
-3. Files likely to read or change.
+3. Files likely to read or change — ground every file path and symbol name in the provided Project context and Code map instead of guessing.
 4. Pitfalls, and the BUILD that will prove it works (which workflow/CI; if the repo has none for the requested platform, step 1 is to add it).
 5. Acceptance checks the reviewer will use.
 Start with "SIZE: small" (a fix or tweak: patch only the few lines needed, never rewrite files) or "SIZE: big" (a new app or large feature). For big tasks split the work into build steps; each step is its own commit that compiles, and CI must pass after each step before the next one.
 Reply in $languageName.''';
+    final ctxBlock = projectContext.trim().isEmpty
+        ? ''
+        : 'Project context:\n${_cap(projectContext, 3000)}\n\n';
+    final mapBlock = repoMap.trim().isEmpty
+        ? ''
+        : 'Code map (file: symbols <- callers):\n${_cap(repoMap, 6000)}\n\n';
     final user =
         'Repo notes:\n${notes.trim().isEmpty ? '(none)' : notes.trim()}\n\n'
-        'File tree:\n$tree\n\nUser request:\n$request';
+        '$ctxBlock${mapBlock}File tree:\n$tree\n\nUser request:\n$request';
     return ask(system, user);
   }
 

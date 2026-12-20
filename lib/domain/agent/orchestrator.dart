@@ -43,6 +43,8 @@ class TurnOrchestrator {
     required this.repoName,
     required this.tree,
     required this.notes,
+    this.repoMap = '',
+    this.projectContext = '',
     required this.commitsThisTurn,
     required this.fetchDiff,
     this.allowLargeChange,
@@ -83,6 +85,8 @@ class TurnOrchestrator {
   final String repoName;
   final String tree;
   final String notes;
+  final String repoMap;
+  final String projectContext;
 
   /// How many commits the worker made this turn (review only if > 0).
   final int Function() commitsThisTurn;
@@ -125,6 +129,8 @@ class TurnOrchestrator {
           tree: tree,
           notes: notes,
           request: request,
+          repoMap: repoMap,
+          projectContext: projectContext,
         );
         plan = r.text;
         final cmp = comparer;
@@ -136,6 +142,8 @@ class TurnOrchestrator {
               tree: tree,
               notes: notes,
               request: request,
+              repoMap: repoMap,
+              projectContext: projectContext,
             );
             final pick = await lead.choosePlan(
               languageName: languageName,

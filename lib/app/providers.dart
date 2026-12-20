@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../core/errors.dart';
 import '../data/github/github_service.dart';
@@ -10,6 +11,7 @@ import '../data/llm/openai_compatible_provider.dart';
 import '../data/notify/keep_alive.dart';
 import '../data/notify/notifier.dart';
 import '../data/storage/local_stores.dart';
+import '../data/storage/repo_index_store.dart';
 import '../data/storage/router_store.dart';
 import '../data/storage/secure_store.dart';
 import '../data/storage/task_stats_store.dart';
@@ -29,6 +31,9 @@ final notesStoreProvider = Provider<PrefsNotesStore>(
 );
 final repoMapStoreProvider = Provider<RepoMapStore>(
   (ref) => RepoMapStore(ref.watch(prefsProvider)),
+);
+final repoIndexStoreProvider = Provider<RepoIndexStore>(
+  (ref) => RepoIndexStore(getTemporaryDirectory),
 );
 final chatStoreProvider = Provider<ChatStore>(
   (ref) => ChatStore(ref.watch(prefsProvider)),

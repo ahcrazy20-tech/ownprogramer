@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/l10n.dart';
 import '../../app/providers.dart';
+import '../../data/docs/package_docs_service.dart';
 import '../../data/github/github_service.dart';
 import '../../app/settings.dart';
 import '../../core/errors.dart';
@@ -422,6 +423,7 @@ class ChatController extends Notifier<ChatState> {
           router.learnedRequestLimit(firstId) ??
           knownRequestLimit(settings.modelById(firstId));
       final small = firstLimit != null && firstLimit < 16000;
+      final indexStore = ref.read(repoIndexStoreProvider);
       final executor = ToolExecutor(
         github: gh,
         repo: repo,
@@ -430,6 +432,10 @@ class ChatController extends Notifier<ChatState> {
         maxFileChars: small ? 6000 : 15000,
         versionExists: VersionChecker().exists,
         vulnScan: OsvService().scan,
+        lookupDocs: PackageDocsService().lookup,
+        loadSourceIndex: (sha) => indexStore.read(repo.fullName, sha),
+        saveSourceIndex: (sha, files) =>
+            indexStore.write(repo.fullName, sha, files),
       );
       final langName = settings.languageCode == 'ar'
           ? 'Arabic (Egyptian dialect is fine)'
@@ -456,6 +462,8 @@ class ChatController extends Notifier<ChatState> {
         repoName: repo.fullName,
         tree: _tree!,
         notes: notes,
+        repoMap: small ? '' : (_repoMap ?? ''),
+        projectContext: small ? '' : (_projectContext ?? ''),
         commitsThisTurn: () => _session.commitsThisTurn,
         fetchDiff: () => gh.diffAgainstDefault(repo, _session.workingBranch!),
         allowLargeChange: () => _session.allowLargeChange,
@@ -725,7 +733,8 @@ class ChatController extends Notifier<ChatState> {
     try {
       final gh = requireGitHub(ref);
       final svc = CloudAgentService(gh);
-      final usable = await ProviderSelector(state.modelId).usable(settings, store);
+      final usable = await ProviderSelector(state.modelId)
+          .usable(settings, store);
       final id = state.modelId != 'auto'
           ? state.modelId
           : settings.workerChain.firstWhere(usable.contains, orElse: () => '');
