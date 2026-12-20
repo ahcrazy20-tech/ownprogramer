@@ -27,6 +27,10 @@ class SecureStore {
   }
   Future<void> setAiKey(String ref, String? v) => _write(_ai(ref), v);
 
+  static String _mcp(String id) => 'mcp_key_$id';
+  Future<String?> mcpKey(String id) => _s.read(key: _mcp(id));
+  Future<void> setMcpKey(String id, String? v) => _write(_mcp(id), v);
+
   Future<void> _write(String k, String? v) async {
     if (v == null || v.trim().isEmpty) {
       await _s.delete(key: k);

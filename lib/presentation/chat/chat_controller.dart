@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/l10n.dart';
+import '../../app/mcp_servers.dart';
 import '../../app/providers.dart';
 import '../../data/docs/package_docs_service.dart';
 import '../../data/github/github_service.dart';
@@ -20,6 +21,7 @@ import '../../domain/model_config.dart';
 import '../../domain/platform_scope.dart';
 import '../../domain/routing/router.dart';
 import '../../domain/agent/approval.dart';
+import '../../domain/mcp/mcp_hub.dart';
 import '../../domain/agent/auto_merge.dart';
 import '../../domain/agent/context_builder.dart';
 import '../../domain/chat.dart';
@@ -437,6 +439,15 @@ class ChatController extends Notifier<ChatState> {
           knownRequestLimit(settings.modelById(firstId));
       final small = firstLimit != null && firstLimit < 16000;
       final indexStore = ref.read(repoIndexStoreProvider);
+      // External MCP tools (Settings > MCP). A dead server never stops a task.
+      final mcpServers = ref.read(mcpServersProvider);
+      final secure = ref.read(secureStoreProvider);
+      final mcp = mcpServers.any((m) => m.enabled)
+          ? await McpHub.connect(mcpServers, secure.mcpKey)
+          : McpHub(const []);
+      for (final e in mcp.errors.entries) {
+        _session.log('mcp "${e.key}" unavailable: ${e.value}');
+      }
       final executor = ToolExecutor(
         github: gh,
         repo: repo,
@@ -450,6 +461,7 @@ class ChatController extends Notifier<ChatState> {
         saveSourceIndex: (sha, files) =>
             indexStore.write(repo.fullName, sha, files),
         askUser: _askUser,
+        mcpCall: (c) => mcp.call(c, _askUser),
         explore: (q, paths) =>
             _explore(gh, workers, router, tier, small, q, paths),
       );
@@ -459,7 +471,8 @@ class ChatController extends Notifier<ChatState> {
       final loop = AgentLoop(
         providers: workers,
         executor: executor,
-        tools: workerTools,
+        // Small-limit models (e.g. 8K tokens) cannot afford extra tool schemas.
+        tools: small ? workerTools : [...workerTools, ...mcp.specs],
         requestTokenLimit: (id) =>
             router.learnedRequestLimit(id) ??
             knownRequestLimit(settings.modelById(id)),
