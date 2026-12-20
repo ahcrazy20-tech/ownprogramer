@@ -102,7 +102,7 @@ class SessionState {
   /// The user's request is about dependencies / versions.
   bool allowDependencyChange = false;
 
-  /// Soft safety limits already hit once (`path|kind`). The first hit rejects
+  /// Files that already hit a soft safety limit once (`path|soft`). The first hit rejects
   /// the change so the model retries smaller; a repeat goes to the user.
   final Set<String> guardStrikes = {};
 
@@ -671,7 +671,7 @@ class ToolExecutor {
           !state.allowLargeChange &&
           lineCount(old.text) > maxRewriteLines) {
         final rejected = _softGuard(
-          '$path|overwrite',
+          '$path|soft',
           'Rejected: "$path" already exists (${lineCount(old.text)} lines) and '
           'create_or_update_files would overwrite all of it. Use edit_file with '
           'small old_text/new_text patches instead. Only new files or tiny files '
@@ -807,7 +807,7 @@ class ToolExecutor {
               'lines of "${c.path}" (over ${(maxRemovedRatio * 100).round()}%). '
               'That is too much for a small task. Make a smaller patch with edit_file '
               'that keeps the existing code.';
-          final rejected = _softGuard('${c.path}|removed', msg, guardWarnings);
+          final rejected = _softGuard('${c.path}|soft', msg, guardWarnings);
           if (rejected != null) return ToolResult(rejected, isError: true);
         }
       }
@@ -844,7 +844,7 @@ class ToolExecutor {
         isNewFile: c.oldText == null,
       );
       if (dep != null) {
-        final rejected = _softGuard('${c.path}|deps', dep, guardWarnings);
+        final rejected = _softGuard('${c.path}|soft', dep, guardWarnings);
         if (rejected != null) return ToolResult(rejected, isError: true);
       }
       final check = versionExists;
