@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:repopilot/core/errors.dart';
 import 'package:repopilot/data/github/github_service.dart';
 import 'package:repopilot/domain/agent/agent_loop.dart';
 import 'package:repopilot/domain/chat.dart';
@@ -106,6 +107,18 @@ void main() {
     expect(sw.from, 'A');
     expect(sw.to, 'B');
     expect(history.last.text, 'from fallback');
+  });
+
+  test('a transient 503 switches to the fallback provider', () async {
+    final primary = FakeLlm([LlmException('Gemini: HTTP 503', statusCode: 503)], id: 'a', label: 'A');
+    final fallback = FakeLlm([
+      [const TextChunk('ok')],
+    ], id: 'b', label: 'B');
+    final history = [ChatMessage.user('hi')];
+    await runLoop(
+        AgentLoop(providers: [primary, fallback], executor: executor(), tools: workerTools),
+        history);
+    expect(history.last.text, 'ok');
   });
 
   test('quota error without fallback propagates', () async {

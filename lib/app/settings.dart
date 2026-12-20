@@ -222,6 +222,17 @@ class SettingsNotifier extends Notifier<AppSettings> {
       _p.setStringList('worker_chain', merge('worker_chain', ['deepseek', 'gemini-hydrogen']));
     }
     _p.setBool('chains_v2', true);
+    if (!(_p.getBool('chains_helium') ?? false)) {
+      final w = _p.getStringList('worker_chain');
+      if (w != null && !w.contains('gemini-helium')) {
+        final at = w.indexOf('gemini-hydrogen');
+        _p.setStringList(
+          'worker_chain',
+          [...w]..insert(at < 0 ? 0 : at, 'gemini-helium'),
+        );
+      }
+      _p.setBool('chains_helium', true);
+    }
   }
 
   void setLanguage(String code) {

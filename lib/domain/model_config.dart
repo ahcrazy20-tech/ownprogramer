@@ -159,6 +159,7 @@ class ModelConfig {
   /// Default worker order: reliable free models with strong tool calling first.
   static const defaultWorkerChain = [
     'deepseek',
+    'gemini-helium',
     'gemini-hydrogen',
     'gemini-lite',
     'groq-kimi',
@@ -207,6 +208,13 @@ class ModelConfig {
       label: 'Gemini 4 Hydrogen',
       kind: ProviderKind.gemini,
       model: 'gemini-4-hydrogen',
+      keyRef: 'gemini',
+    ),
+    ModelConfig(
+      id: 'gemini-helium',
+      label: 'Gemini 4 Helium',
+      kind: ProviderKind.gemini,
+      model: 'gemini-helium',
       keyRef: 'gemini',
     ),
     ModelConfig(
