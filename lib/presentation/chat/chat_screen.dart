@@ -1167,6 +1167,8 @@ class ToolCard extends StatelessWidget {
       case ToolNames.findReferences:
       case ToolNames.goToDefinition:
         return '${a['symbol'] ?? ''}';
+      case ToolNames.lookupPackageDocs:
+        return '${a['ecosystem'] ?? ''}: ${a['name'] ?? ''}';
       case ToolNames.createBranch:
         return '${a['name'] ?? ''}';
       case ToolNames.openPullRequest:
