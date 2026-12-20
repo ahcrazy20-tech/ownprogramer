@@ -39,6 +39,9 @@ class PackageDocsService {
           return 'ERROR: unsupported ecosystem "$ecosystem". Use one of: pub, npm, pypi, github.';
       }
     } on DioException catch (e) {
+      if (e.response?.statusCode == 404) {
+        return 'Package "$pkg" not found in $eco.';
+      }
       return 'ERROR: network error while fetching docs for $eco:$pkg (${e.message ?? e.type.name}).';
     } catch (e) {
       return 'ERROR: failed to parse docs for $eco:$pkg ($e).';
@@ -166,6 +169,7 @@ class PackageDocsService {
     final res = await _dio.get<dynamic>(
       'https://api.github.com/repos/${Uri.encodeComponent(parts[0])}/${Uri.encodeComponent(parts[1])}/readme',
       options: Options(
+        validateStatus: (s) => s != null && s < 500,
         headers: {
           'Accept': 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28',
