@@ -260,6 +260,8 @@ class ToolExecutor {
           return await _prComments(call.args);
         case ToolNames.gitLog:
           return await _gitLog(call.args);
+        case ToolNames.think:
+          return _think(call.args);
         default:
           return ToolResult('Unknown tool "${call.name}".', isError: true);
       }
@@ -435,6 +437,15 @@ class ToolExecutor {
       out.writeln('comment ${c.$1}: ${_oneLine(c.$2, 400)}');
     }
     return ToolResult(out.isEmpty ? 'No comments on PR #$n.' : out.toString());
+  }
+
+  /// Scratchpad: lets the model reason before acting. Nothing is changed; the
+  /// thought is kept in the run trace so the user can review it.
+  ToolResult _think(Map<String, dynamic> a) {
+    final t = (a['thought'] as String?)?.trim() ?? '';
+    if (t.isEmpty) throw _BadArgs('"thought" is required.');
+    state.log('think: ${_oneLine(t, 300)}');
+    return const ToolResult('Noted. Continue with the next tool call.');
   }
 
   Future<ToolResult> _gitLog(Map<String, dynamic> a) async {
@@ -805,7 +816,8 @@ class ToolExecutor {
         diff: c.diff,
         ciErrors: state.ciErrors,
         plan: state.plan,
-        userAsked: state.allowDependencyChange,
+        userAsked: state.allowDependencyChange || state.allowLargeChange,
+        isNewFile: c.oldText == null,
       );
       if (dep != null) return ToolResult(dep, isError: true);
       final check = versionExists;

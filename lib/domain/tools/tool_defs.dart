@@ -35,6 +35,7 @@ class ToolNames {
   static const getPrDiff = 'get_pr_diff';
   static const listPrComments = 'list_pr_comments';
   static const gitLog = 'git_log';
+  static const think = 'think';
 
   static const writes = {createOrUpdateFiles, editFile, deleteFile};
 }
@@ -274,6 +275,13 @@ final List<ToolSpec> workerTools = [
     _obj({
       'number': {'type': 'integer', 'description': 'PR number (optional)'},
     }),
+  ),
+  ToolSpec(
+    ToolNames.think,
+    'Scratchpad, changes nothing. Before a risky or multi-file change, write down: '
+    'what the root cause is, which files and callers are affected, and how you will '
+    'check the result. Use it instead of guessing.',
+    _obj({'thought': _str('Your reasoning, a few sentences')}, ['thought']),
   ),
   ToolSpec(
     ToolNames.gitLog,

@@ -552,8 +552,11 @@ String? dependencyChangeProblem({
   required String ciErrors,
   required String plan,
   required bool userAsked,
+  bool isNewFile = false,
 }) {
-  if (!isBuildFile(path) || userAsked) return null;
+  // Only edits of EXISTING build files can silently break a working build.
+  // Creating a build file (e.g. porting an app to Android) is never blocked.
+  if (!isBuildFile(path) || userAsked || isNewFile) return null;
   final changed = [
     for (final l in diff.lines)
       if (l.kind != DiffKind.same &&
