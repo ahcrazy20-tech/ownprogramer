@@ -343,6 +343,7 @@ class S {
     'read_file' => _t('قراءة ملف', 'Read file'),
     'search_code' => _t('بحث في الكود', 'Search code'),
     'check_dependencies' => _t('فحص الثغرات في المكتبات', 'Dependency security scan'),
+    'lookup_package_docs' => _t('فحص توثيق مكتبة', 'Lookup package docs'),
     'find_references' => _t('أماكن الاستخدام', 'Find references'),
     'go_to_definition' => _t('مكان التعريف', 'Go to definition'),
     'create_or_update_files' => _t('كتابة ملفات', 'Write files'),
