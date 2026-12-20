@@ -12,6 +12,10 @@ class TaskClassifier {
     r'(refactor|architecture|migrate|redesign|entire|whole|all files|multiple|security|performance|database|from scratch|اعادة هيكلة|إعادة هيكلة|هيكلة|كل الملفات|كامل|بالكامل|من الصفر|امان|أمان|اداء|أداء|قاعدة بيانات|شاشات|ميزة جديدة|feature|\bport(ing)?\b|new app|android version|تطبيق جديد|نسخة (اندرويد|أندرويد|ايفون|آيفون)|ترحيل|نقل (المشروع|التطبيق))',
     caseSensitive: false,
   );
+  static final _cloudWords = RegExp(
+    r'(new app|from scratch|migrate|redesign|refactor|entire|whole|\bport(ing)?\b|android version|full feature|تطبيق جديد|من الصفر|اعادة هيكلة|إعادة هيكلة|كل الملفات|بالكامل|ترحيل|نسخة (اندرويد|أندرويد|ايفون|آيفون))',
+    caseSensitive: false,
+  );
 
   /// light = questions/explanations; hard = big or risky edits; else standard.
   static TaskTier classify(String text) {
@@ -24,6 +28,11 @@ class TaskClassifier {
 
   /// The leader (plan + review) is only worth its requests for real edits.
   static bool useLeader(TaskTier tier) => tier != TaskTier.light;
+
+  /// True for hard tasks that benefit strongly from running inside the Cloud
+  /// Agent sandbox (real checkout + build/test loop before opening a PR).
+  static bool shouldSuggestCloud(String text) =>
+      classify(text) == TaskTier.hard && _cloudWords.hasMatch(text.trim());
 }
 
 /// Read-only view of what the router remembers.
@@ -75,6 +84,32 @@ class ModelRouter {
 
     final sorted = List.of(pool)..sort((a, b) => score(b).compareTo(score(a)));
     return sorted;
+  }
+
+  /// Empirical success rate (0..1) for [modelId] on [tier], or null if unused.
+  static double? successRate(
+    String modelId,
+    TaskTier tier,
+    RouterSnapshot state,
+  ) {
+    final (s, f) = state.record(modelId, tier);
+    final total = s + f;
+    return total == 0 ? null : s / total;
+  }
+
+  /// Concise summary across all tiers, e.g. `"86% (12/14)"`, or `""` if unused.
+  static String statsLabel(String modelId, RouterSnapshot state) {
+    var successes = 0;
+    var failures = 0;
+    for (final tier in TaskTier.values) {
+      final (s, f) = state.record(modelId, tier);
+      successes += s;
+      failures += f;
+    }
+    final total = successes + failures;
+    if (total == 0) return '';
+    final pct = ((successes / total) * 100).round();
+    return '$pct% ($successes/$total)';
   }
 
   /// How long to avoid a model after a quota error.
