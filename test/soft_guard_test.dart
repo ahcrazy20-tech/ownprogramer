@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repopilot/domain/agent/approval.dart';
 import 'package:repopilot/domain/repomap/project_context.dart';
+import 'package:repopilot/domain/routing/router.dart';
 import 'package:repopilot/domain/tools/tool_defs.dart';
 
 import 'safe_edits_test.dart' show FileScenario, lines, ready;
@@ -96,5 +97,11 @@ void main() {
       expect(ProjectContext.pick(['lib/a.dart']), isEmpty);
       expect(ProjectContext.render({}), '');
     });
+  });
+
+  test('porting or building a new app is classified as a hard task', () {
+    expect(TaskClassifier.classify('اعمل نسخة اندرويد من اللعبة واكتب الكود'), TaskTier.hard);
+    expect(TaskClassifier.classify('port the iOS app to Android and add the build'), TaskTier.hard);
+    expect(TaskClassifier.classify('fix the typo in README'), TaskTier.standard);
   });
 }
