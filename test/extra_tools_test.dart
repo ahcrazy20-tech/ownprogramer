@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repopilot/data/github/github_service.dart';
 import 'package:repopilot/domain/chat.dart';
+import 'package:repopilot/core/line_diff.dart';
 import 'package:repopilot/domain/entities.dart';
+import 'package:repopilot/domain/tools/edit_guards.dart';
 import 'package:repopilot/domain/tools/tool_defs.dart';
 import 'package:repopilot/domain/tools/tool_executor.dart';
 
@@ -146,5 +148,42 @@ void main() {
   test('git_log prints short sha, date, author and subject', () async {
     final r = await _call(_executor(), ToolNames.gitLog, {'path': 'lib/a.dart'});
     expect(r.content, 'abcdef1 2026-12-01 Me: Fix greeter');
+  });
+
+  test('think records the thought and changes nothing', () async {
+    final e = _executor();
+    final r = await _call(e, ToolNames.think, {'thought': 'cause is X'});
+    expect(r.isError, isFalse);
+    expect(e.state.trace.last, contains('think: cause is X'));
+    final empty = await _call(e, ToolNames.think, {'thought': ' '});
+    expect(empty.isError, isTrue);
+  });
+
+  test('creating a new build file is never blocked by the dependency guard', () {
+    final diff = lineDiff(
+      '',
+      'pluginManagement {\n    plugins {\n        id("com.android.application") version "8.5.2"\n    }\n}\n',
+    );
+    expect(
+      dependencyChangeProblem(
+        path: 'android/settings.gradle.kts',
+        diff: diff,
+        ciErrors: '',
+        plan: '',
+        userAsked: false,
+        isNewFile: true,
+      ),
+      isNull,
+    );
+    expect(
+      dependencyChangeProblem(
+        path: 'android/settings.gradle.kts',
+        diff: diff,
+        ciErrors: '',
+        plan: '',
+        userAsked: false,
+      ),
+      isNotNull,
+    );
   });
 }

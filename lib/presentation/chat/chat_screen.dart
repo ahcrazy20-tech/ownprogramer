@@ -1152,6 +1152,8 @@ class ToolCard extends StatelessWidget {
       case ToolNames.editFile:
       case ToolNames.deleteFile:
         return '${a['path'] ?? '/'}';
+      case ToolNames.think:
+        return '${a['thought'] ?? ''}';
       case ToolNames.fileOutline:
       case ToolNames.gitLog:
         return '${a['path'] ?? ''}';
