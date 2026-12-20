@@ -352,7 +352,7 @@ class ChatController extends Notifier<ChatState> {
           settings.maxDebugRounds > 0 &&
           tier != TaskTier.light) {
         try {
-          final p = await buildLlmProvider(settings.modelById(dbgId), store);
+          final p = await buildLlmProvider(settings.modelById(dbgId), store, extraKeyRefs: settings.extraKeyRefs);
           debugger = Leader(
             [p],
             onRequest: (id) => router.countRequest(id),
@@ -372,7 +372,7 @@ class ChatController extends Notifier<ChatState> {
           tier == TaskTier.hard) {
         try {
           comparer = Leader(
-            [await buildLlmProvider(settings.modelById(cmpId), store)],
+            [await buildLlmProvider(settings.modelById(cmpId), store, extraKeyRefs: settings.extraKeyRefs)],
             onRequest: (id) => router.countRequest(id),
             onFailure: (id, e) => _recordFailure(router, id, tier, e),
             onUsage: (id, u) =>

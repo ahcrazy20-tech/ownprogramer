@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import '../core/errors.dart';
 import '../data/github/github_service.dart';
 import '../data/llm/gemini_provider.dart';
+import '../domain/llm/key_rotation.dart';
 import '../data/llm/model_catalog.dart';
 import '../data/llm/openai_compatible_provider.dart';
 import '../data/notify/keep_alive.dart';
@@ -99,17 +100,39 @@ final reposProvider = FutureProvider<List<RepoInfo>>((ref) async {
 });
 
 /// Builds an [LlmProvider] for a model config, or throws when no key is saved.
+///
+/// When [extraKeyRefs] holds more key slots of the same provider family
+/// (`gemini#2`, ...) that have a saved key, the result rotates to the next key
+/// on quota or transient server errors before the agent loop falls back to
+/// another model.
 Future<LlmProvider> buildLlmProvider(
   ModelConfig m,
   SecureStore store, {
   Dio? dio,
+  List<String> extraKeyRefs = const [],
 }) async {
-  final key = await store.aiKey(m.keyRef);
-  if (key == null || key.isEmpty) {
+  final refs = <String>{
+    m.keyRef,
+    m.keyFamily,
+    ...extraKeyRefs.where((r) => r.split('#').first == m.keyFamily),
+  };
+  final providers = <LlmProvider>[];
+  for (final ref in refs) {
+    final key = await store.aiKey(ref);
+    if (key == null || key.isEmpty) continue;
+    providers.add(_buildWithKey(m, key, dio));
+  }
+  if (providers.isEmpty) {
     throw LlmAuthException(
       'No API key saved for "${m.label}". Add it in Settings.',
     );
   }
+  return providers.length == 1
+      ? providers.first
+      : KeyRotatingProvider(providers);
+}
+
+LlmProvider _buildWithKey(ModelConfig m, String key, Dio? dio) {
   switch (m.kind) {
     case ProviderKind.gemini:
       return GeminiProvider(

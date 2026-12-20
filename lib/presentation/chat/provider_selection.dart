@@ -62,15 +62,15 @@ class ProviderSelector {
         );
       }
       return [
-        for (final id in ids) await buildLlmProvider(s.modelById(id), store),
+        for (final id in ids) await buildLlmProvider(s.modelById(id), store, extraKeyRefs: s.extraKeyRefs),
       ];
     }
-    final primary = await buildLlmProvider(s.modelById(modelId), store);
+    final primary = await buildLlmProvider(s.modelById(modelId), store, extraKeyRefs: s.extraKeyRefs);
     final providers = [primary];
     final fbId = s.fallbackModelId;
     if (fbId != null && fbId != modelId) {
       try {
-        providers.add(await buildLlmProvider(s.modelById(fbId), store));
+        providers.add(await buildLlmProvider(s.modelById(fbId), store, extraKeyRefs: s.extraKeyRefs));
       } on AppException {
         // Fallback not configured; ignore.
       }
@@ -92,7 +92,7 @@ class ProviderSelector {
       dailyLimits: limits(s),
     );
     return [
-      for (final id in ids) await buildLlmProvider(s.modelById(id), store),
+      for (final id in ids) await buildLlmProvider(s.modelById(id), store, extraKeyRefs: s.extraKeyRefs),
     ];
   }
 }
