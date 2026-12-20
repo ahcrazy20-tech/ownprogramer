@@ -180,7 +180,7 @@ class OpenAICompatibleProvider implements LlmProvider {
         rethrow;
       }
     }
-    final res = ok!;
+    final res = ok;
     LimitsRegistry.record(id, res.headers);
 
     final pending = <int, _PartialCall>{};
