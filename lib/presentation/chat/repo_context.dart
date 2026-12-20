@@ -2,6 +2,7 @@ import '../../core/errors.dart';
 import '../../data/github/github_service.dart';
 import '../../data/storage/local_stores.dart';
 import '../../domain/entities.dart';
+import '../../domain/repomap/project_context.dart';
 import '../../domain/repomap/repo_map.dart';
 import '../../domain/tools/edit_guards.dart';
 import '../../domain/tools/tool_executor.dart';
@@ -43,6 +44,29 @@ Future<String> loadRepoMap(
     final map = RepoMap.render(texts);
     await store.write(repo.fullName, sha, map);
     return map;
+  } on AppException {
+    return '';
+  }
+}
+
+/// README / project instructions / build manifests, rendered for the system
+/// prompt. Empty when nothing can be read (never blocks a task).
+Future<String> loadProjectContext(GitHubService gh, RepoRef repo) async {
+  try {
+    final tree = await gh.getTree(repo);
+    final paths = ProjectContext.pick([
+      for (final e in tree)
+        if (!e.isDir) e.path,
+    ]);
+    final texts = <String, String>{};
+    for (final p in paths) {
+      try {
+        texts[p] = (await gh.readFile(repo, p, maxChars: 6000)).text;
+      } on AppException {
+        // skip unreadable file
+      }
+    }
+    return ProjectContext.render(texts);
   } on AppException {
     return '';
   }

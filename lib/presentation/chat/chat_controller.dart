@@ -70,6 +70,7 @@ class ChatController extends Notifier<ChatState> {
   final SessionState _session = SessionState();
   String? _tree;
   String? _repoMap;
+  String? _projectContext;
   bool _cancelled = false;
 
   @override
@@ -371,6 +372,7 @@ class ChatController extends Notifier<ChatState> {
       }
       _tree ??= await _loadTree(gh);
       _repoMap ??= await loadRepoMap(gh, repo, ref.read(repoMapStoreProvider));
+      _projectContext ??= await loadProjectContext(gh, repo);
       _session.testFirst = settings.testFirst;
       final notesStore = ref.read(notesStoreProvider);
       if (!_scopeLoaded) {
@@ -499,6 +501,7 @@ class ChatController extends Notifier<ChatState> {
                 ? plan.substring(0, 1200)
                 : plan,
             repoMap: small ? '' : (_repoMap ?? ''),
+            projectContext: small ? '' : (_projectContext ?? ''),
             bugFixTest: _session.requireTest,
             testFirst: settings.testFirst,
             platformScope: _session.platformScope,
