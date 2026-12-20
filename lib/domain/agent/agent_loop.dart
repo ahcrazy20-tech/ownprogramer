@@ -52,6 +52,9 @@ class AgentBudgetReached extends AgentEvent {
   const AgentBudgetReached();
 }
 
+/// True for HTTP statuses worth retrying on another model.
+bool isTransientStatus(int? s) => s != null && (s == 408 || s >= 500);
+
 /// Drives: model turn -> tool calls -> model turn ... until no more calls.
 class AgentLoop {
   AgentLoop({
@@ -61,7 +64,7 @@ class AgentLoop {
     this.maxToolCalls = 15,
   }) : assert(providers.isNotEmpty);
 
-  /// Primary first, then fallbacks used automatically on quota (429) errors.
+  /// Primary first, then fallbacks used automatically on quota (429) and transient (408/5xx) errors.
   final List<LlmProvider> providers;
   final ToolExecutor executor;
   final List<ToolSpec> tools;
@@ -106,8 +109,11 @@ class AgentLoop {
             onEvent(AgentUsageEvent(chunk.usage, providers[providerIdx].id));
           }
         }
-      } on QuotaException catch (e) {
-        if (providerIdx + 1 < providers.length) {
+      } on LlmException catch (e) {
+        // Quota (429) and transient server errors (408/5xx, e.g. Gemini 503
+        // "high demand") both fall through to the next provider.
+        final switchable = e is QuotaException || isTransientStatus(e.statusCode);
+        if (switchable && providerIdx + 1 < providers.length) {
           final from = providers[providerIdx].label;
           providerIdx++;
           onEvent(AgentProviderSwitched(from, providers[providerIdx].label, e.message));
