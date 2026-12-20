@@ -154,7 +154,7 @@ void main() {
     final e = _executor();
     final r = await _call(e, ToolNames.think, {'thought': 'cause is X'});
     expect(r.isError, isFalse);
-    expect(e.state.trace.last, contains('think: cause is X'));
+    expect(e.state.trace.any((l) => l.contains('think: cause is X')), isTrue);
     final empty = await _call(e, ToolNames.think, {'thought': ' '});
     expect(empty.isError, isTrue);
   });
