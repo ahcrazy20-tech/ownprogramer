@@ -18,14 +18,19 @@ import '../../domain/routing/adaptive_router.dart';
 import '../../domain/routing/router.dart';
 import '../chat/chat_controller.dart';
 import '../prs/prs_actions_screen.dart';
+import 'downloads_tab.dart';
+import 'v4_tabs.dart';
 
-/// Unified hub exposing RepoPilot v2 & v3 breakthroughs:
-/// 1. Parallel Agent Arena (Best-of-N PR comparison)
-/// 2. One-Prompt App Factory (idea -> new repo + CI + starter PR)
-/// 3. Persistent Overnight Backlog Autopilot + Morning Digest
-/// 4. Adaptive Router Health + Token Savings Ledger
-/// 5. Repo Brain (Long-Term BM25 Project Memory)
-/// 6. Idea -> Spec Builder (raw idea -> structured prompt)
+/// Unified hub exposing RepoPilot v2, v3 & v4 breakthroughs:
+/// 1. Downloads Center (Releases APKs & Actions Artifacts)
+/// 2. PR Matrix, Safe Merge Train & Changelog
+/// 3. Pre-Flight Static Guard & Model Specialization Detector
+/// 4. Parallel Agent Arena (Best-of-N PR comparison)
+/// 5. One-Prompt App Factory (idea -> new repo + CI + starter PR)
+/// 6. Persistent Overnight Backlog Autopilot + Morning Digest
+/// 7. Adaptive Router Health + Token Savings Ledger
+/// 8. Repo Brain (Long-Term BM25 Project Memory)
+/// 9. Idea -> Spec Builder (raw idea -> structured prompt)
 /// Plus AppBar button for Time-Travel Replay of the active thread.
 class StudioScreen extends ConsumerWidget {
   const StudioScreen({super.key, required this.repo});
@@ -35,7 +40,7 @@ class StudioScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = S.of(context);
     return DefaultTabController(
-      length: 6,
+      length: 9,
       child: Scaffold(
         appBar: AppBar(
           title: Text(
@@ -52,6 +57,9 @@ class StudioScreen extends ConsumerWidget {
           bottom: TabBar(
             isScrollable: true,
             tabs: [
+              Tab(text: s.isAr ? 'التحميلات' : 'Downloads'),
+              Tab(text: s.isAr ? 'مصفوفة PRs' : 'PR Matrix'),
+              Tab(text: s.isAr ? 'فحص ذكي' : 'Pre-Flight'),
               Tab(text: s.isAr ? 'حلبة الوكلاء' : 'Arena'),
               Tab(text: s.isAr ? 'مصنع التطبيقات' : 'App Factory'),
               Tab(text: s.isAr ? 'الطيار الآلي' : 'Autopilot'),
@@ -63,6 +71,9 @@ class StudioScreen extends ConsumerWidget {
         ),
         body: TabBarView(
           children: [
+            DownloadsTab(repo: repo),
+            PrMatrixTab(repo: repo),
+            const PreFlightTab(),
             _ArenaTab(repo: repo),
             const _AppFactoryTab(),
             _AutopilotTab(repo: repo),
