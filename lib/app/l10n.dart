@@ -202,6 +202,10 @@ class S {
   String get recent => _t('الأخيرة', 'Recent');
   String get noRepos => _t('مفيش ريبوهات', 'No repositories found');
   String get privateRepo => _t('خاص', 'Private');
+  String get newRepo => _t('ريبو جديد', 'New repository');
+  String get repoName => _t('اسم الريبو', 'Repository name');
+  String get repoDesc => _t('الوصف (اختياري)', 'Description (optional)');
+  String get create => _t('إنشاء', 'Create');
 
   // Tabs
   String get chat => _t('المحادثة', 'Chat');
@@ -442,6 +446,28 @@ class S {
   String get fallbackModel =>
       _t('الموديل البديل (لو الحصة خلصت)', 'Fallback model (on quota errors)');
   String get models => _t('الموديلات والمفاتيح', 'Models & keys');
+  String get apiKeysHeader => _t(
+    'مفاتيح API (حساب 1 وحساب 2)',
+    'API keys (Account 1 & Account 2)',
+  );
+  String get apiKeysHelp => _t(
+    'ضيف مفتاحين لكل مزود (من حسابين مختلفين) والتطبيق هيبدّل بينهم تلقائي لما الأول يوصّل للحد أو يدي 429/503.',
+    'Add two keys per provider (from two accounts) and the app rotates automatically when the first hits quota or 429/503.',
+  );
+  String accountN(int n) => _t('حساب $n', 'Account $n');
+  String get resetModels => _t(
+    'إعادة ضبط الموديلات للترتيب النظيف',
+    'Reset models to clean defaults',
+  );
+  String get resetModelsDone => _t(
+    'تمت إعادة ضبط الموديلات والترتيب',
+    'Models and chains reset to defaults',
+  );
+  String get suggestCloud => _t(
+    'مهمة كبيرة — الأفضل تتنفذ في السحابة ببناء واختبار حقيقي',
+    'Big task — best run in Cloud Agent with real build & tests',
+  );
+  String get runInCloudShort => _t('شغّل في السحابة', 'Run in Cloud');
   String get apiKey => _t('مفتاح API', 'API key');
   String get fetchModels =>
       _t('هات الموديلات المتاحة للمفتاح', 'Fetch models for this key');
