@@ -170,6 +170,25 @@ class GitHubService {
     return RepoInfo.fromJson(Map<String, dynamic>.from(j));
   }
 
+  Future<RepoInfo> createRepository({
+    required String name,
+    String description = '',
+    bool isPrivate = true,
+    bool autoInit = true,
+  }) async {
+    final j = await _request(
+      'POST',
+      '/user/repos',
+      body: {
+        'name': name.trim(),
+        'description': description.trim(),
+        'private': isPrivate,
+        'auto_init': autoInit,
+      },
+    ) as Map;
+    return RepoInfo.fromJson(Map<String, dynamic>.from(j));
+  }
+
   // -------------------------------------------------------------------- files
 
   Future<List<TreeEntry>> listDirectory(
