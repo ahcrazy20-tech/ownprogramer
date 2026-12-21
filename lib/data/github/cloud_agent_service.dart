@@ -118,6 +118,7 @@ class CloudAgentService {
     required String model,
     required String baseUrl,
     required String buildCmd,
+    String fallbackModels = '',
     void Function(String status)? onStatus,
     bool Function()? isCancelled,
     Duration poll = const Duration(seconds: 15),
@@ -134,6 +135,7 @@ class CloudAgentService {
         'model': model,
         'base_url': baseUrl,
         'build_cmd': buildCmd,
+        if (fallbackModels.isNotEmpty) 'fallback_models': fallbackModels,
       },
     );
     onStatus?.call('queued');
