@@ -9,6 +9,7 @@ import '../../domain/conflict_resolver.dart';
 import '../../domain/entities.dart';
 import '../../domain/issue_task.dart';
 import '../common/code_view.dart';
+import 'screenshots_sheet.dart';
 import 'test_apk_action.dart';
 
 final prsProvider = FutureProvider.autoDispose
@@ -483,26 +484,12 @@ class _PrDetailScreenState extends ConsumerState<PrDetailScreen> {
                       label: Text(s.screenshots),
                       onPressed: _busy
                           ? null
-                          : () async {
-                              final messenger = ScaffoldMessenger.of(context);
-                              try {
-                                final p = await gh.screenshotPreview(
-                                  widget.repo,
-                                  pr.headSha,
-                                );
-                                if (p == null) {
-                                  messenger.showSnackBar(
-                                    SnackBar(content: Text(s.noScreenshots)),
-                                  );
-                                } else {
-                                  await _open(p.runUrl);
-                                }
-                              } on AppException catch (e) {
-                                messenger.showSnackBar(
-                                  SnackBar(content: Text(s.error(e.message))),
-                                );
-                              }
-                            },
+                          : () => showPrScreenshotsSheet(
+                              context: context,
+                              ref: ref,
+                              repo: widget.repo,
+                              headSha: pr.headSha,
+                            ),
                     ),
                   if (pr.isOpen && widget.onAskAi != null)
                     OutlinedButton.icon(

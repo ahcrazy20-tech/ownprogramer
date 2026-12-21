@@ -14,6 +14,8 @@ import '../../data/storage/local_stores.dart';
 import '../../data/storage/router_store.dart';
 import '../../data/storage/task_stats_store.dart';
 import '../../domain/agent/agent_loop.dart';
+import '../../domain/agent/ci_fix_loop.dart';
+import '../../domain/agent/context_monitor.dart';
 import '../../domain/test_first.dart';
 import '../../domain/agent/leader.dart';
 import '../../domain/agent/orchestrator.dart';
@@ -146,6 +148,85 @@ class ChatController extends Notifier<ChatState> {
     final active = store.activeThreadId(repo.fullName);
     _threadId = active;
     state = _loadThreadState(store, active, modelId: state.modelId);
+  }
+
+  /// Compresses older tool outputs and drops older images to save free-tier
+  /// tokens while keeping recent messages and tool-call pairs intact.
+  Future<CompressResult> compressContext({int budgetTokens = 32000}) async {
+    final result = ContextMonitor.compress(
+      _history,
+      budgetTokens: budgetTokens,
+    );
+    if (result.savedTokens > 0) {
+      _history
+        ..clear()
+        ..addAll(result.messages);
+      final isAr = ref.read(settingsProvider).languageCode == 'ar';
+      _note(
+        isAr
+            ? '🗜️ تم ضغط السياق: وفّرت ${ContextStats.formatTokens(result.savedTokens)} token (${result.savedPercent}%).'
+            : '🗜️ Context compressed: saved ${ContextStats.formatTokens(result.savedTokens)} tokens (${result.savedPercent}%).',
+      );
+      await _saveProgress();
+    }
+    return result;
+  }
+
+  /// Zero-touch autonomous loop: watches the open PR's CI, extracts the first
+  /// real failure lines, runs a fix turn, and repeats until green or exhausted.
+  Future<void> autoFixOpenPr({int maxAttempts = 3}) async {
+    final n = _session.openPrNumber ?? state.prNumber;
+    if (n == null || state.running) return;
+    final settings = ref.read(settingsProvider);
+    final isAr = settings.languageCode == 'ar';
+    final gh = requireGitHub(ref);
+    _cancelled = false;
+    final loop = CiFixLoop(
+      maxAttempts: maxAttempts,
+      isCancelled: () => _cancelled,
+      fetchCi: () async {
+        final pr = await gh.getPullRequest(repo, n);
+        return gh.ciStateScoped(repo, pr.headSha, _session.platformScope);
+      },
+      fetchErrors: () async {
+        final pr = await gh.getPullRequest(repo, n);
+        final runs = await gh.listRuns(repo, branch: pr.headRef, perPage: 10);
+        final failed = runs.where((r) => r.isFailure).toList();
+        if (failed.isEmpty) return const [];
+        return gh.failingErrors(repo, failed.first.id);
+      },
+      runFixTurn: (prompt, attempt) async {
+        await send(prompt);
+      },
+      delay: () => Future<void>.delayed(const Duration(seconds: 20)),
+      onProgress: (msg) => _session.log('ci-fix: $msg'),
+    );
+    _note(
+      isAr
+          ? '🔄 بدأت حلقة الإصلاح الذاتي للـ CI على PR #$n...'
+          : '🔄 Started autonomous CI-to-Fix loop for PR #$n…',
+    );
+    final outcome = await loop.run(prNumber: n, arabic: isAr);
+    final summary = switch (outcome) {
+      CiFixOutcome.fixed =>
+        isAr
+            ? '✅ نجح الـ CI على PR #$n تلقائيًا! الـ APK جاهز للتثبيت.'
+            : '✅ CI passed automatically on PR #$n! APK is ready to install.',
+      CiFixOutcome.noErrors =>
+        isAr
+            ? '⚠️ فشل الـ CI لكن لم يتم العثور على سطور أخطاء واضحة.'
+            : '⚠️ CI failed, but no clear error lines were found.',
+      CiFixOutcome.cancelled =>
+        isAr ? '⏹️ تم إيقاف حلقة الإصلاح التلقائي.' : '⏹️ CI-to-Fix loop cancelled.',
+      CiFixOutcome.exhausted =>
+        isAr
+            ? '⚠️ انتهت محاولات الإصلاح التلقائي على PR #$n.'
+            : '⚠️ Autonomous CI-to-Fix attempts exhausted on PR #$n.',
+    };
+    _note(summary);
+    if (outcome == CiFixOutcome.fixed && settings.notificationsEnabled) {
+      await ref.read(notifierProvider).show('RepoPilot', summary);
+    }
   }
 
   /// Removes a trailing assistant turn whose tool calls were never answered.

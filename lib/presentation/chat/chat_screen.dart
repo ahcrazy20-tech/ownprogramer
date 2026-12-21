@@ -10,6 +10,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../../app/l10n.dart';
 import '../../app/settings.dart';
 import '../../core/errors.dart';
+import '../../domain/agent/context_monitor.dart';
 import '../../domain/chat.dart';
 import '../../domain/chat_export.dart';
 import '../../domain/cloud/scheduled_task.dart';
@@ -19,9 +20,11 @@ import '../../domain/tools/tool_defs.dart';
 import '../common/code_view.dart';
 import '../common/model_picker.dart';
 import '../prs/test_apk_action.dart';
+import '../studio/studio_screen.dart';
 import 'approval_card.dart';
 import 'question_card.dart';
 import 'chat_controller.dart';
+import 'context_monitor_bar.dart';
 import 'live_plan_bar.dart';
 import 'supervisor_dialog.dart';
 import 'templates.dart';
@@ -191,6 +194,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     final items = _buildItems(context, st, s);
     final budget = settings.tokenBudget;
+    final ctxBudget = budget > 0 ? budget : 32000;
+    final ctxStats = ContextMonitor.measure(
+      st.messages,
+      budgetTokens: ctxBudget,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -216,6 +224,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: s.isAr ? 'استوديو RepoPilot' : 'Studio',
+            icon: const Icon(Icons.auto_awesome_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => StudioScreen(repo: widget.repo),
+              ),
+            ),
+          ),
           IconButton(
             tooltip: s.isAr ? 'المحادثات' : 'Threads',
             icon: const Icon(Icons.forum_outlined),
@@ -315,6 +332,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       body: Column(
         children: [
           LivePlanBar(items: st.planItems),
+          ContextMonitorBar(
+            stats: ctxStats,
+            disabled: st.running,
+            onCompress: () => ctrl.compressContext(budgetTokens: ctxBudget),
+          ),
           Expanded(
             child: items.isEmpty
                 ? Center(
@@ -996,6 +1018,16 @@ class _PrBarState extends ConsumerState<_PrBar> {
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
+            if (pr.isOpen && ci == CiState.failure)
+              IconButton(
+                tooltip: s.isAr ? 'إصلاح CI تلقائيًا' : 'Auto-Fix CI Loop',
+                icon: const Icon(Icons.healing_outlined),
+                onPressed: (_merging || widget.busy)
+                    ? null
+                    : () => ref
+                        .read(chatControllerProvider(widget.repo).notifier)
+                        .autoFixOpenPr(),
+              ),
             if (pr.isOpen && ci == CiState.success)
               IconButton(
                 tooltip: s.testBuild,
