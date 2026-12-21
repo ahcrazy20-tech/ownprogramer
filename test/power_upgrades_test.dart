@@ -12,6 +12,7 @@ import 'package:repopilot/domain/chat.dart';
 import 'package:repopilot/domain/cloud/cloud_agent.dart';
 import 'package:repopilot/domain/entities.dart';
 import 'package:repopilot/domain/llm/llm_provider.dart';
+import 'package:repopilot/domain/model_config.dart';
 import 'package:repopilot/domain/routing/router.dart';
 import 'package:repopilot/domain/tools/tool_defs.dart';
 import 'package:repopilot/domain/tools/tool_executor.dart';
@@ -196,11 +197,45 @@ void main() {
     expect(CloudAgent.buildCommandFor(['pyproject.toml']), 'pytest');
     expect(CloudAgent.buildCommandFor(['go.mod']), 'go test ./...');
     expect(CloudAgent.buildCommandFor(['Cargo.toml']), 'cargo test');
+    expect(CloudAgent.workflowYaml, contains('FALLBACK_MODELS'));
+    expect(CloudAgent.workflowYaml, contains('fallback_models'));
     expect(CloudAgent.script, contains('t_lookup_docs'));
     expect(CloudAgent.script, contains('t_file_outline'));
     expect(CloudAgent.script, contains('t_git_diff'));
     expect(CloudAgent.script, contains('t_delete_file'));
     expect(CloudAgent.script, File('tool/cloud_agent/agent.py').readAsStringSync());
+  });
+
+  test('GitHubService.createRepository posts to /user/repos and parses RepoInfo', () async {
+    final adapter = FakeAdapter((o) {
+      expect(o.method, 'POST');
+      expect(o.path, '/user/repos');
+      final body = o.data as Map;
+      expect(body['name'], 'new-app');
+      expect(body['description'], 'desc');
+      expect(body['private'], isTrue);
+      expect(body['auto_init'], isTrue);
+      return jsonBody({
+        'name': 'new-app',
+        'full_name': 'me/new-app',
+        'owner': {'login': 'me'},
+        'default_branch': 'main',
+        'private': true,
+        'description': 'desc',
+      });
+    });
+    final repo = await GitHubService(dioWith(adapter)).createRepository(
+      name: ' new-app ',
+      description: ' desc ',
+      isPrivate: true,
+    );
+    expect(repo.fullName, 'me/new-app');
+    expect(repo.isPrivate, isTrue);
+    expect(repo.defaultBranch, 'main');
+  });
+
+  test('ModelConfig.defaults.first is gemini-helium', () {
+    expect(ModelConfig.defaults.first.id, 'gemini-helium');
   });
 
   test('TaskClassifier.shouldSuggestCloud and ModelRouter.statsLabel', () {
