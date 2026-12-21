@@ -1644,7 +1644,10 @@ class ChatController extends Notifier<ChatState> {
       ):
         _session.log('model switch: $from -> $to (${_clip(reason, 120)})');
         if (error != null) _recordFailure(router, fromId, tier, error);
-        state = state.copyWith(notice: '$from → $to');
+        state = state.copyWith(
+          notice:
+              '$from → $to (${S(ref.read(settingsProvider).languageCode).switchReason(reason)})',
+        );
       case AgentLimitReached():
         _session.log('tool call limit reached');
         state = state.copyWith(limitReached: true);

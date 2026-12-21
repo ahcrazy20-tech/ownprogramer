@@ -53,6 +53,25 @@ class S {
       _t('مفتاح Gemini (AI Studio)', 'Gemini API key (AI Studio)');
   String get xaiKey => _t('مفتاح xAI Grok', 'xAI Grok API key');
   String get openrouterKey => _t('مفتاح OpenRouter', 'OpenRouter API key');
+  /// Plain reason a model was skipped (shown next to "A → B").
+  String switchReason(String raw) {
+    final m = raw.toLowerCase();
+    final clip = raw.length > 140 ? '${raw.substring(0, 140)}…' : raw;
+    if (m.contains('balance') ||
+        m.contains('insufficient') ||
+        m.contains('exceeded_current_quota') ||
+        m.contains('recharge') ||
+        m.contains('billing') ||
+        m.contains('credit') ||
+        m.contains('1113')) {
+      return _t(
+        'الرصيد خلصان أو الحساب مش مفعّل للدفع: $clip',
+        'No balance / paid plan needed: $clip',
+      );
+    }
+    return clip;
+  }
+
   String get testFirst =>
       _t('اختبر قبل ما تفتح PR', 'Test before opening a PR');
   String get testFirstHelp => _t(

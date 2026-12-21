@@ -137,6 +137,7 @@ class ModelConfig {
     'lead-flint',
     'zai-glm',
     'moonshot-kimi',
+    'nvidia-kimi',
     'openrouter',
   ];
 
