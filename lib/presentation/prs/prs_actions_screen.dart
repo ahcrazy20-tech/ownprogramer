@@ -9,6 +9,7 @@ import '../../domain/conflict_resolver.dart';
 import '../../domain/entities.dart';
 import '../../domain/issue_task.dart';
 import '../common/code_view.dart';
+import 'pr_risk_card.dart';
 import 'screenshots_sheet.dart';
 import 'test_apk_action.dart';
 
@@ -407,6 +408,7 @@ class _PrDetailScreenState extends ConsumerState<PrDetailScreen> {
                   ),
                 ],
               ),
+              PrRiskCard(files: files),
               if (pr.body.trim().isNotEmpty) ...[
                 const SizedBox(height: 10),
                 SelectableText(pr.body),
@@ -512,14 +514,16 @@ class _PrDetailScreenState extends ConsumerState<PrDetailScreen> {
                                   );
                                   return;
                                 }
-                                nav.pop();
-                                widget.onAskAi!(
-                                  reviewTaskPrompt(
-                                    pr.number,
-                                    pr.headRef,
-                                    notes,
-                                    arabic: s.isAr,
-                                  ),
+                                if (!context.mounted) return;
+                                await showReviewCommentsSheet(
+                                  context: context,
+                                  prNumber: pr.number,
+                                  headRef: pr.headRef,
+                                  notes: notes,
+                                  onApply: (prompt) {
+                                    nav.pop();
+                                    widget.onAskAi!(prompt);
+                                  },
                                 );
                               } on AppException catch (e) {
                                 messenger.showSnackBar(
