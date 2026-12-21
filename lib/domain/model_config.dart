@@ -132,6 +132,8 @@ class ModelConfig {
   /// key are skipped automatically).
   static const defaultLeaderChain = [
     'nvidia-kimi',
+    'nvidia-nemotron-ultra',
+    'nvidia-glm',
     'lead-glm',
     'or-intellect',
     'lead-nemotron-ultra',
@@ -149,6 +151,8 @@ class ModelConfig {
   /// balance, so they come after the free options.
   static const defaultWorkerChain = [
     'nvidia-kimi',
+    'nvidia-nemotron-ultra',
+    'nvidia-glm',
     'or-intellect',
     'lead-glm',
     'lead-nemotron-ultra',
@@ -262,6 +266,22 @@ class ModelConfig {
       label: 'NVIDIA Kimi K3.1 Pro',
       kind: ProviderKind.openai,
       model: 'moonshotai/kimi-k3.1-pro',
+      keyRef: 'nvidia',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+    ),
+    ModelConfig(
+      id: 'nvidia-nemotron-ultra',
+      label: 'NVIDIA Nemotron 3 Ultra',
+      kind: ProviderKind.openai,
+      model: 'nvidia/nemotron-3-ultra-550b-a55b',
+      keyRef: 'nvidia',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+    ),
+    ModelConfig(
+      id: 'nvidia-glm',
+      label: 'NVIDIA GLM 5.3 Flash',
+      kind: ProviderKind.openai,
+      model: 'z-ai/glm-5.3-flash',
       keyRef: 'nvidia',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
     ),

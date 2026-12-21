@@ -229,10 +229,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
   /// One-time: refresh presets (verified model ids) and chains to the new
   /// strong-first lineup; user variants and the custom model are kept.
   void _migrateLineupV4() {
-    if (_p.getBool('lineup_v4') ?? false) return;
+    if (_p.getBool('lineup_v5') ?? false) return;
     _p.setBool('models_clean_v3', false);
     _migrateCleanV3();
     _p.setBool('lineup_v4', true);
+    _p.setBool('lineup_v5', true);
   }
 
   void _migrateCleanV3() {

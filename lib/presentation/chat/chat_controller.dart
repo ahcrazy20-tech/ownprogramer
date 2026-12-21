@@ -455,6 +455,7 @@ class ChatController extends Notifier<ChatState> {
 
   Future<void> _runTurn() async {
     _cancelled = false;
+    _weakApproved.clear();
     state = state.copyWith(
       running: true,
       streaming: '',
@@ -482,7 +483,7 @@ class ChatController extends Notifier<ChatState> {
     try {
       final gh = requireGitHub(ref);
       final workers = await ProviderSelector(state.modelId)
-          .workers(settings, store, router, tier);
+          .workers(settings, store, router, tier, askWeak: _askWeak);
       Leader? leader;
       if ((settings.leaderMode || tier != TaskTier.light) &&
           TaskClassifier.useLeader(tier)) {
@@ -1563,6 +1564,22 @@ class ChatController extends Notifier<ChatState> {
       }
     }
     return '';
+  }
+
+  final Set<String> _weakApproved = {};
+
+  /// Weak models run only after every strong one failed AND the user says yes.
+  Future<bool> _askWeak(String label) async {
+    if (_weakApproved.contains(label)) return true;
+    final sl = S(ref.read(settingsProvider).languageCode);
+    final yes = sl.weakApprovalYes;
+    final answer = await _askUser(sl.weakApprovalQuestion(label), [
+      yes,
+      sl.weakApprovalNo,
+    ]);
+    final ok = answer == yes;
+    if (ok) _weakApproved.add(label);
+    return ok;
   }
 
   Future<String?> _askUser(String question, List<String> options) {

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/l10n.dart';
 import '../../app/providers.dart';
 import '../../app/settings.dart';
+import '../../domain/model_config.dart';
 import '../../domain/routing/router.dart';
 import '../chat/provider_selection.dart';
 
@@ -26,7 +27,7 @@ class RoutingOrderCard extends ConsumerWidget {
           final shown = [
             ...ids,
             ...(leader ? st.leaderChain : st.workerChain).where(
-              (id) => !ids.contains(id),
+              (id) => !ids.contains(id) && !ModelConfig.lightOnly.contains(id),
             ),
           ];
           return [
@@ -59,6 +60,9 @@ class RoutingOrderCard extends ConsumerWidget {
             ...lines(w(TaskTier.standard)),
             _title(context, s.routeLight),
             ...lines(w(TaskTier.light)),
+            _title(context, s.routeWeak),
+            for (final id in ProviderSelector.weakOrder(st, usable))
+              Text('• ${st.modelById(id).label}'),
             _title(context, s.routeLeader),
             ...lines(
               ProviderSelector.leaderOrder(st, usable, TaskTier.hard, router),

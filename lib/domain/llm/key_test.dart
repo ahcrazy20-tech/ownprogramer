@@ -2,7 +2,15 @@ import '../../core/errors.dart';
 import '../chat.dart';
 import 'llm_provider.dart';
 
-enum KeyTestStatus { works, badKey, noBalance, rateLimit, wrongModel, error }
+enum KeyTestStatus {
+  works,
+  badKey,
+  noBalance,
+  rateLimit,
+  upstream,
+  wrongModel,
+  error,
+}
 
 class KeyTestResult {
   const KeyTestResult(this.status, [this.detail = '']);
@@ -28,7 +36,11 @@ Future<KeyTestResult> testProvider(LlmProvider provider) async {
     return KeyTestResult(KeyTestStatus.badKey, e.message);
   } on QuotaException catch (e) {
     return KeyTestResult(
-      e.daily ? KeyTestStatus.noBalance : KeyTestStatus.rateLimit,
+      e.upstream
+          ? KeyTestStatus.upstream
+          : e.daily
+          ? KeyTestStatus.noBalance
+          : KeyTestStatus.rateLimit,
       e.message,
     );
   } on LlmException catch (e) {

@@ -99,6 +99,9 @@ class KeyRotatingProvider implements LlmProvider {
           return;
         } catch (e) {
           if (emitted || !_rotatable(e)) rethrow;
+          // The model's upstream host failed: every key would hit the same
+          // wall, so let the caller move to another model right away.
+          if (e is QuotaException && e.upstream) rethrow;
           lastError = e;
           if (e is QuotaException && e.daily) {
             _dailyOut[idx] = true;
