@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/l10n.dart';
 import '../../app/mcp_servers.dart';
@@ -7,18 +7,53 @@ import '../../app/providers.dart';
 import '../../data/mcp/mcp_client.dart';
 import '../../domain/mcp/mcp_server.dart';
 
-/// Settings > External tools (MCP): add servers, test them, switch them off.
-class McpScreen extends ConsumerWidget {
+/// Settings > External tools (MCP): add servers, test connections, inspect
+/// discovered tools, and toggle individual tools on/off.
+class McpScreen extends ConsumerStatefulWidget {
   const McpScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<McpScreen> createState() => _McpScreenState();
+}
+
+class _McpScreenState extends ConsumerState<McpScreen> {
+  final Map<String, List<McpToolInfo>> _discovered = {};
+  final Map<String, String> _errors = {};
+  final Set<String> _testing = {};
+
+  Future<void> _testServer(McpServerConfig m) async {
+    setState(() {
+      _testing.add(m.id);
+      _errors.remove(m.id);
+    });
+    try {
+      final key = await ref.read(secureStoreProvider).mcpKey(m.id);
+      final tools = await McpClient(
+        url: m.url,
+        keyHeader: m.keyHeader,
+        key: key,
+      ).listTools();
+      if (!mounted) return;
+      setState(() => _discovered[m.id] = tools);
+    } on McpException catch (e) {
+      if (!mounted) return;
+      setState(() => _errors[m.id] = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _errors[m.id] = 'Connection failed.');
+    } finally {
+      if (mounted) setState(() => _testing.remove(m.id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final s = S.of(context);
     final servers = ref.watch(mcpServersProvider);
     return Scaffold(
       appBar: AppBar(title: Text(s.mcpTitle)),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _add(context, ref),
+        onPressed: () => _add(context),
         icon: const Icon(Icons.add),
         label: Text(s.mcpAdd),
       ),
@@ -37,28 +72,106 @@ class McpScreen extends ConsumerWidget {
               padding: const EdgeInsets.all(24),
               child: Center(child: Text(s.mcpNone)),
             ),
-          for (final m in servers)
-            ListTile(
-              leading: const Icon(Icons.extension_outlined),
-              title: Text(m.name),
-              subtitle: Text(
+          for (final m in servers) _serverCard(context, s, m),
+        ],
+      ),
+    );
+  }
+
+  Widget _serverCard(BuildContext context, S s, McpServerConfig m) {
+    final testing = _testing.contains(m.id);
+    final tools = _discovered[m.id];
+    final err = _errors[m.id];
+    final disabledCount = m.disabledTools.length;
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Column(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.extension_outlined),
+            title: Text(m.name),
+            subtitle: Text(
+              [
                 m.url,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                if (tools != null) s.mcpTools(tools.length),
+                if (disabledCount > 0)
+                  s.isAr ? '$disabledCount معطّلة' : '$disabledCount disabled',
+              ].join(' · '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: s.mcpTest,
+                  icon: testing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.bolt),
+                  onPressed: testing ? null : () => _testServer(m),
+                ),
+                Switch(
+                  value: m.enabled,
+                  onChanged: (v) =>
+                      ref.read(mcpServersProvider.notifier).setEnabled(m.id, v),
+                ),
+              ],
+            ),
+            onTap: () => _edit(context, m),
+          ),
+          if (err != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  err,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
               ),
-              trailing: Switch(
-                value: m.enabled,
-                onChanged: (v) =>
-                    ref.read(mcpServersProvider.notifier).setEnabled(m.id, v),
+            ),
+          if (tools != null && tools.isNotEmpty)
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                initiallyExpanded: true,
+                title: Text(
+                  s.mcpTools(tools.length),
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                children: [
+                  for (final t in tools)
+                    SwitchListTile(
+                      dense: true,
+                      title: Text(t.name),
+                      subtitle: t.description.trim().isEmpty
+                          ? null
+                          : Text(
+                              t.description,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                      value: !m.disabledTools.contains(t.name),
+                      onChanged: (on) => ref
+                          .read(mcpServersProvider.notifier)
+                          .setToolEnabled(m.id, t.name, on),
+                    ),
+                ],
               ),
-              onTap: () => _edit(context, ref, m),
             ),
         ],
       ),
     );
   }
 
-  Future<void> _add(BuildContext context, WidgetRef ref) async {
+  Future<void> _add(BuildContext context) async {
     final s = S.of(context);
     final picked = await showModalBottomSheet<McpPreset?>(
       context: context,
@@ -82,14 +195,11 @@ class McpScreen extends ConsumerWidget {
       ),
     );
     if (!context.mounted) return;
-    // Dismissing the sheet also returns null; a custom entry is a deliberate tap,
-    // so an empty form is harmless either way.
-    await _edit(context, ref, null, preset: picked);
+    await _edit(context, null, preset: picked);
   }
 
   Future<void> _edit(
     BuildContext context,
-    WidgetRef ref,
     McpServerConfig? existing, {
     McpPreset? preset,
   }) async {
@@ -109,6 +219,7 @@ class McpScreen extends ConsumerWidget {
     String? err;
     String? status;
     var busy = false;
+    List<McpToolInfo>? testedTools;
 
     McpServerConfig current() => McpServerConfig(
       id: id,
@@ -118,12 +229,13 @@ class McpScreen extends ConsumerWidget {
           ? 'Authorization'
           : headerC.text.trim(),
       enabled: existing?.enabled ?? true,
+      disabledTools: existing?.disabledTools ?? const {},
     );
 
     final action = await showDialog<String>(
       context: context,
       builder: (d) => StatefulBuilder(
-        builder: (d, setState) => AlertDialog(
+        builder: (d, setLocal) => AlertDialog(
           title: Text(existing?.name ?? s.mcpAdd),
           content: SingleChildScrollView(
             child: Column(
@@ -166,10 +278,10 @@ class McpScreen extends ConsumerWidget {
                       : () async {
                           final cfg = current();
                           if (McpServerConfig.validateUrl(cfg.url) != null) {
-                            setState(() => err = s.mcpBadUrl);
+                            setLocal(() => err = s.mcpBadUrl);
                             return;
                           }
-                          setState(() {
+                          setLocal(() {
                             err = null;
                             busy = true;
                             status = null;
@@ -187,6 +299,7 @@ class McpScreen extends ConsumerWidget {
                               keyHeader: cfg.keyHeader,
                               key: key,
                             ).listTools();
+                            testedTools = tools;
                             msg =
                                 '${s.mcpTools(tools.length)}: '
                                 '${tools.take(6).map((t) => t.name).join(', ')}'
@@ -197,7 +310,7 @@ class McpScreen extends ConsumerWidget {
                             msg = 'Connection failed.';
                           }
                           if (d.mounted) {
-                            setState(() {
+                            setLocal(() {
                               busy = false;
                               status = msg;
                             });
@@ -231,7 +344,7 @@ class McpScreen extends ConsumerWidget {
             FilledButton(
               onPressed: () {
                 if (McpServerConfig.validateUrl(urlC.text) != null) {
-                  setState(() => err = s.mcpBadUrl);
+                  setLocal(() => err = s.mcpBadUrl);
                   return;
                 }
                 Navigator.pop(d, 'save');
@@ -246,8 +359,17 @@ class McpScreen extends ConsumerWidget {
       await ref
           .read(mcpServersProvider.notifier)
           .upsert(current(), key: keyC.text.trim().isEmpty ? null : keyC.text);
+      if (testedTools != null && mounted) {
+        setState(() => _discovered[id] = testedTools!);
+      }
     } else if (action == 'delete' && existing != null) {
       await ref.read(mcpServersProvider.notifier).remove(existing.id);
+      if (mounted) {
+        setState(() {
+          _discovered.remove(existing.id);
+          _errors.remove(existing.id);
+        });
+      }
     }
   }
 }
