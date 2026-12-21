@@ -46,6 +46,8 @@ void main() {
     expect(order, isNot(contains('groq-llama')));
     final light = ProviderSelector.workerOrder(_settings(), all, TaskTier.light, _Empty());
     expect(light, contains('gemini-lite'));
+    expect(light.first, isNot('gemini-lite'));
+    expect(light.last, anyOf('gemini-lite', 'groq-llama'));
   });
 
   test('models without a key are not in the order', () {

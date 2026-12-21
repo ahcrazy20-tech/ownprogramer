@@ -65,6 +65,12 @@ class ProviderSelector {
     }
     // Big tasks read lots of code: try 1M-context models before the rest.
     if (tier == TaskTier.hard) ids = preferLongContext(ids, s.modelById);
+    // Every turn can write files (a "light" guess can be wrong), so the
+    // light-only models are never first: they only act as last fallbacks.
+    ids = [
+      ...ids.where((id) => !ModelConfig.lightOnly.contains(id)),
+      ...ids.where(ModelConfig.lightOnly.contains),
+    ];
     return ids;
   }
 

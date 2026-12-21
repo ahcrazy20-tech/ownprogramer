@@ -5,7 +5,7 @@ enum TaskTier { light, standard, hard }
 
 class TaskClassifier {
   static final _editVerbs = RegExp(
-    r'(add|create|implement|fix|change|update|refactor|rename|remove|delete|write|build|migrate|convert|make|ضيف|اضف|أضف|اعمل|انشئ|أنشئ|اصلح|أصلح|عدّل|عدل|غيّر|غير|احذف|امسح|اكتب|برمج|حوّل|حول|طوّر|طور|نفّذ|نفذ)',
+    r'(add|create|implement|fix|change|update|refactor|rename|remove|delete|write|build|migrate|convert|make|ضيف|اضف|أضف|صلح|صلّح|الغي|الغِ|ألغ|الغ|عيد|أعد|اعد|ارجع|رجّع|رجع|revert|undo|redo|cancel|retry|rollback|restore|close|اعمل|انشئ|أنشئ|اصلح|أصلح|عدّل|عدل|غيّر|غير|احذف|امسح|اكتب|برمج|حوّل|حول|طوّر|طور|نفّذ|نفذ)',
     caseSensitive: false,
   );
   static final _hardWords = RegExp(

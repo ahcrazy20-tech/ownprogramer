@@ -3,6 +3,7 @@ import 'package:repopilot/domain/routing/router.dart';
 import 'package:repopilot/domain/tools/edit_guards.dart';
 
 void main() {
+  classifierRedoTests();
   group('classifyInContext', () {
     test('a bare "go" inherits the tier of the earlier edit request', () {
       const task = 'ضيف حماية ضد إلغاء التثبيت في التطبيق وكمان migrate للاختبارات';
@@ -25,6 +26,7 @@ void main() {
   group('testFileProblem', () {
     const oldT = '''
 void main() {
+  classifierRedoTests();
   test('a', () { expect(1, 1); });
   test('b', () { expect(2, 2); });
   test('c', () { expect(3, 3); });
@@ -78,5 +80,18 @@ void main() {
         isNull,
       );
     });
+  });
+}
+
+void classifierRedoTests() {
+  group('redo / cancel requests are code tasks', () {
+    for (final t in [
+      'الغي شغل pr 20 وعيد المهمه',
+      'تمام صلح',
+      'revert the last change',
+      'redo the task',
+    ]) {
+      test(t, () => expect(TaskClassifier.classify(t), isNot(TaskTier.light)));
+    }
   });
 }
