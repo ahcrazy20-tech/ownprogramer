@@ -6,7 +6,10 @@ import '../../core/secret_scanner.dart';
 import '../../data/github/github_service.dart';
 import '../agent/approval.dart';
 import '../agent/task_plan.dart';
+import '../audit/repo_audit.dart';
+import '../checks_workflow.dart';
 import '../chat.dart';
+import '../crash_digest.dart';
 import '../entities.dart';
 import '../platform_scope.dart';
 import '../repomap/code_nav.dart';
@@ -124,6 +127,10 @@ class SessionState {
   /// Bug fix in a repo with tests: the PR needs a test file in its commits.
   bool requireTest = false;
   bool testGateShown = false;
+
+  /// Bug fix: the PR description must explain the root cause.
+  bool requireRootCause = false;
+  bool rootCauseGateShown = false;
 
   /// Require CI to pass before open_pull_request.
   bool testFirst = false;
@@ -320,6 +327,16 @@ class ToolExecutor {
           return await _askUser(call.args);
         case ToolNames.revertLastCommit:
           return await _revertLastCommit(call.args, approve);
+        case ToolNames.auditRepo:
+          return await _auditRepo();
+        case ToolNames.analyzeCrash:
+          return await _analyzeCrash(call.args);
+        case ToolNames.listOpenPrs:
+          return await _listOpenPrs();
+        case ToolNames.closePullRequest:
+          return await _closePr(call.args, approve);
+        case ToolNames.addChecksWorkflow:
+          return await _addChecksWorkflow(approve);
         default:
           final mcp = mcpCall;
           if (mcp != null && call.name.startsWith('mcp__')) return await mcp(call);
@@ -506,6 +523,130 @@ class ToolExecutor {
     if (t.isEmpty) throw _BadArgs('"thought" is required.');
     state.log('think: ${_oneLine(t, 300)}');
     return const ToolResult('Noted. Continue with the next tool call.');
+  }
+
+  Future<ToolResult> _addChecksWorkflow(ApprovalHandler approve) async {
+    final branch = _checkedBranch();
+    final root = await github.listDirectory(repo, '', ref: branch);
+    final kind = ChecksWorkflow.kindFor(root.map((e) => e.name));
+    if (kind == null) {
+      return const ToolResult(
+        'This does not look like a Flutter or Gradle project (no pubspec.yaml or Gradle files in the root), so no checks workflow was added.',
+        isError: true,
+      );
+    }
+    return _writeFiles({
+      'commit_message': 'Add CI checks: analysis/lint and unit tests',
+      'files': [
+        {'path': ChecksWorkflow.path, 'content': ChecksWorkflow.yamlFor(kind)},
+      ],
+    }, approve);
+  }
+
+  Future<ToolResult> _auditRepo() async {
+    final tree = await github.getTree(repo, ref: _ref);
+    final paths = [for (final e in tree) if (!e.isDir) e.path];
+    final sizes = {for (final e in tree) if (!e.isDir && e.size != null) e.path: e.size!};
+    final files = <String, String>{};
+    final wanted = paths.where(auditWantsFile).take(25).toList();
+    final sources = paths
+        .where((p) => auditIsSource(p) && (sizes[p] ?? 0) < 60000 && !p.contains('/build/'))
+        .take(40)
+        .toList();
+    for (final p in [...wanted, ...sources]) {
+      final f = await github
+          .readFileOrNull(repo, p, ref: _ref, maxChars: 60000)
+          .catchError((_) => null);
+      if (f != null) files[p] = f.text;
+    }
+    final findings = auditRepo(AuditInput(paths: paths, sizes: sizes, files: files));
+    state.log('audit_repo: ${findings.length} findings in ${files.length} files');
+    return ToolResult(renderAudit(findings, scannedFiles: files.length));
+  }
+
+  Future<ToolResult> _analyzeCrash(Map<String, dynamic> a) async {
+    var log = (a['log'] as String?) ?? '';
+    final id = _optInt(a, 'run_id');
+    if (log.trim().isEmpty && id != null) {
+      log = await github.failingLogTail(repo, id, maxChars: 20000);
+    }
+    if (log.trim().isEmpty) {
+      throw _BadArgs('give "run_id" or "log".');
+    }
+    final d = digestCrash(log);
+    if (d == null) {
+      return const ToolResult(
+        'No exception or known failure pattern found in that log. Read the raw log (get_run_logs) and look for the first error.',
+      );
+    }
+    return ToolResult(d.render());
+  }
+
+  Future<ToolResult> _listOpenPrs() async {
+    final prs = await github.listPullRequests(repo, state: 'all');
+    final briefs = [
+      for (final p in prs) PrBrief(p.number, p.title, p.headRef, p.isOpen, p.merged),
+    ];
+    final sup = supersededPrs(briefs);
+    final open = prs.where((p) => p.isOpen).toList();
+    if (open.isEmpty) return const ToolResult('No open pull requests.');
+    return ToolResult(
+      open
+          .map((p) =>
+              '#${p.number} ${p.title} (${p.headRef})${sup.containsKey(p.number) ? '  ⚠ probably superseded by #${sup[p.number]}' : ''}')
+          .join('\n'),
+    );
+  }
+
+  Future<ToolResult> _closePr(Map<String, dynamic> a, ApprovalHandler approve) async {
+    final n = _reqInt(a, 'number');
+    final reason = _reqStr(a, 'reason');
+    final pr = await github.getPullRequest(repo, n);
+    if (!pr.isOpen) {
+      return ToolResult('PR #$n is already ${pr.merged ? 'merged' : 'closed'}.', isError: true);
+    }
+    if (!pr.headRef.startsWith('ai/')) {
+      return ToolResult(
+        'PR #$n comes from branch "${pr.headRef}", not an ai/ branch. Only ai/ PRs can be closed here; tell the user.',
+        isError: true,
+      );
+    }
+    final ok = await approve(
+      ApprovalRequest(
+        branch: pr.headRef,
+        commitMessage: 'Close PR #$n "${_oneLine(pr.title, 60)}": $reason',
+        changes: const [],
+      ),
+    );
+    if (!ok) {
+      return const ToolResult('The user rejected closing it. Do not retry.', isError: true);
+    }
+    await github.closePullRequest(repo, n);
+    try {
+      await github.deleteBranch(repo, pr.headRef);
+    } on GitHubException {
+      // Branch may already be gone.
+    }
+    state.log('close_pull_request: #$n ($reason)');
+    return ToolResult('Closed PR #$n and deleted ${pr.headRef}.');
+  }
+
+  /// Earlier PRs about the same thing: a repeat attempt must explain why the
+  /// previous ones did not work.
+  Future<String> _repeatFixNote(String title) async {
+    try {
+      final prs = await github.listPullRequests(repo, state: 'all');
+      final same = prs.where((p) => similarTitles(p.title, title)).toList();
+      if (same.length >= 2) {
+        return 'WARNING: ${same.length} earlier PRs are about the same problem '
+            '(${same.take(6).map((p) => '#${p.number}').join(', ')}). Read them with '
+            'get_pr_diff and explain in the root cause why they did not solve it; do not '
+            'repeat a fix that already failed. ';
+      }
+    } on GitHubException {
+      // Optional hint only.
+    }
+    return '';
   }
 
   Future<ToolResult> _addScreenshotWorkflow(ApprovalHandler approve) async {
@@ -1356,6 +1497,12 @@ class ToolExecutor {
         'describes what was actually committed, then call open_pull_request again.',
         isError: true,
       );
+    }
+    if (state.requireRootCause &&
+        !state.rootCauseGateShown &&
+        !hasRootCause(body)) {
+      state.rootCauseGateShown = true;
+      return ToolResult('${await _repeatFixNote(title)}$rootCauseMessage', isError: true);
     }
     if (state.requireTest &&
         !state.testGateShown &&

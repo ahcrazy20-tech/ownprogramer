@@ -662,6 +662,8 @@ class ChatController extends Notifier<ChatState> {
           _session.requireTest =
               isBugFixRequest(lastUser.text) && treeHasTests(_tree ?? '');
           _session.testGateShown = false;
+          _session.requireRootCause = isBugFixRequest(lastUser.text);
+          _session.rootCauseGateShown = false;
           _session.allowLargeChange =
               intentAllowsLargeChange(lastUser.text) ||
               RegExp(r'SIZE:\s*big', caseSensitive: false).hasMatch(plan);

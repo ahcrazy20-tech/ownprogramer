@@ -42,6 +42,11 @@ class ToolNames {
   static const updatePlan = 'update_plan';
   static const askUser = 'ask_user';
   static const revertLastCommit = 'revert_last_commit';
+  static const auditRepo = 'audit_repo';
+  static const analyzeCrash = 'analyze_crash';
+  static const listOpenPrs = 'list_open_prs';
+  static const closePullRequest = 'close_pull_request';
+  static const addChecksWorkflow = 'add_checks_workflow';
 
   static const writes = {createOrUpdateFiles, editFile, deleteFile};
 
@@ -56,6 +61,9 @@ class ToolNames {
     fileOutline,
     gitLog,
     think,
+    auditRepo,
+    analyzeCrash,
+    listOpenPrs,
   };
 }
 
@@ -392,6 +400,54 @@ final List<ToolSpec> workerTools = [
     'commit (history is kept). Needs the user\'s approval. Use it when your last '
     'change was wrong and a fix would be bigger than undoing it.',
     _obj({'reason': _str('Why the commit is being undone')}, ['reason']),
+  ),
+  ToolSpec(
+    ToolNames.auditRepo,
+    'Review mode: scan the repo (branch you work on, else the default branch) for known '
+    'problem patterns: no tests, CI that only builds, missing Gradle wrapper jar, '
+    'allowBackup, exported components, Android 14 foreground-service rules, polling instead '
+    'of an AccessibilityService, biometric without PIN fallback, racy shared state. Returns '
+    'findings with evidence and a fix. It is a pattern scan: read the code to confirm each '
+    'finding before you fix it, and also review the core logic yourself (edge cases, '
+    'lock/unlock flows, error handling).',
+    _obj({}),
+  ),
+  ToolSpec(
+    ToolNames.analyzeCrash,
+    'Digest a crash: give a CI run_id (reads the failing log) or paste log text (logcat, '
+    'Flutter, Gradle). Returns the exception, the deepest "Caused by", the first frames in '
+    'the app\'s own code and what this failure usually means. Use it BEFORE fixing a crash '
+    'and quote the result in the PR\'s root-cause section.',
+    _obj({
+      'run_id': {'type': 'integer', 'description': 'Workflow run id'},
+      'log': _str('Raw log text, if you have it instead of a run id'),
+    }),
+  ),
+  ToolSpec(
+    ToolNames.listOpenPrs,
+    'List open pull requests with age and a flag when a newer PR looks like it replaces an '
+    'older one (same topic). Use it before starting a fix so you do not duplicate work, and '
+    'to find stale PRs to close.',
+    _obj({}),
+  ),
+  ToolSpec(
+    ToolNames.closePullRequest,
+    'Close an open ai/ pull request that is superseded or abandoned, and delete its branch. '
+    'Needs the user\'s approval. Give the PR number it was replaced by, if any.',
+    _obj(
+      {
+        'number': {'type': 'integer', 'description': 'PR number'},
+        'reason': _str('Why it is closed (e.g. superseded by #12)'),
+      },
+      ['number', 'reason'],
+    ),
+  ),
+  ToolSpec(
+    ToolNames.addChecksWorkflow,
+    'Add a CI workflow to the working branch that runs static analysis / Android lint and '
+    'the unit tests (not just a build) and prints the reports in the log (read them with '
+    'get_run_logs). Works for Flutter and Gradle Android projects. Needs the user\'s approval.',
+    _obj({}),
   ),
   ToolSpec(
     ToolNames.remember,
