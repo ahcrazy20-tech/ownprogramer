@@ -9,18 +9,24 @@ import '../../data/github/github_service.dart';
 import '../../domain/app_factory.dart';
 import '../../domain/arena.dart';
 import '../../domain/backlog_autopilot.dart';
+import '../../domain/chat.dart';
 import '../../domain/entities.dart';
+import '../../domain/idea_spec.dart';
 import '../../domain/issue_task.dart';
+import '../../domain/repo_brain.dart';
 import '../../domain/routing/adaptive_router.dart';
 import '../../domain/routing/router.dart';
 import '../chat/chat_controller.dart';
 import '../prs/prs_actions_screen.dart';
 
-/// Unified hub exposing RepoPilot v2 breakthroughs:
+/// Unified hub exposing RepoPilot v2 & v3 breakthroughs:
 /// 1. Parallel Agent Arena (Best-of-N PR comparison)
 /// 2. One-Prompt App Factory (idea -> new repo + CI + starter PR)
-/// 3. Overnight Backlog Autopilot + Morning Digest
-/// 4. Adaptive Router Health & Auto-Reorder
+/// 3. Persistent Overnight Backlog Autopilot + Morning Digest
+/// 4. Adaptive Router Health + Token Savings Ledger
+/// 5. Repo Brain (Long-Term BM25 Project Memory)
+/// 6. Idea -> Spec Builder (raw idea -> structured prompt)
+/// Plus AppBar button for Time-Travel Replay of the active thread.
 class StudioScreen extends ConsumerWidget {
   const StudioScreen({super.key, required this.repo});
   final RepoInfo repo;
@@ -29,13 +35,20 @@ class StudioScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = S.of(context);
     return DefaultTabController(
-      length: 4,
+      length: 6,
       child: Scaffold(
         appBar: AppBar(
           title: Text(
             s.isAr ? 'استوديو RepoPilot' : 'RepoPilot Studio',
             style: const TextStyle(fontSize: 16),
           ),
+          actions: [
+            IconButton(
+              tooltip: s.isAr ? 'إعادة التشغيل الزمني' : 'Time-Travel Replay',
+              icon: const Icon(Icons.history_toggle_off),
+              onPressed: () => _showReplaySheet(context, ref, repo.ref),
+            ),
+          ],
           bottom: TabBar(
             isScrollable: true,
             tabs: [
@@ -43,6 +56,8 @@ class StudioScreen extends ConsumerWidget {
               Tab(text: s.isAr ? 'مصنع التطبيقات' : 'App Factory'),
               Tab(text: s.isAr ? 'الطيار الآلي' : 'Autopilot'),
               Tab(text: s.isAr ? 'ذكاء التوجيه' : 'Adaptive Router'),
+              Tab(text: s.isAr ? 'ذاكرة المشروع' : 'Repo Brain'),
+              Tab(text: s.isAr ? 'محوّل الأفكار' : 'Idea → Spec'),
             ],
           ),
         ),
@@ -52,6 +67,147 @@ class StudioScreen extends ConsumerWidget {
             const _AppFactoryTab(),
             _AutopilotTab(repo: repo),
             const _AdaptiveRouterTab(),
+            _RepoBrainTab(repo: repo),
+            _IdeaSpecTab(repo: repo),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _showReplaySheet(
+  BuildContext context,
+  WidgetRef ref,
+  RepoRef repo,
+) async {
+  final state = ref.read(chatControllerProvider(repo));
+  final msgs = state.messages.where((m) => !m.hidden).toList();
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) => _TimeTravelSheet(repo: repo, messages: msgs),
+  );
+}
+
+class _TimeTravelSheet extends ConsumerStatefulWidget {
+  const _TimeTravelSheet({required this.repo, required this.messages});
+  final RepoRef repo;
+  final List<ChatMessage> messages;
+
+  @override
+  ConsumerState<_TimeTravelSheet> createState() => _TimeTravelSheetState();
+}
+
+class _TimeTravelSheetState extends ConsumerState<_TimeTravelSheet> {
+  int _step = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.messages.isNotEmpty) {
+      _step = widget.messages.length - 1;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final msgs = widget.messages;
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.72,
+        child: Column(
+          children: [
+            ListTile(
+              title: Text(
+                s.isAr ? 'إعادة التشغيل الزمني' : 'Time-Travel Replay',
+              ),
+              subtitle: Text(
+                msgs.isEmpty
+                    ? (s.isAr ? 'لا توجد رسائل بعد' : 'No steps yet')
+                    : '${_step + 1} / ${msgs.length}',
+              ),
+              trailing: IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ),
+            const Divider(height: 1),
+            if (msgs.isEmpty)
+              Expanded(
+                child: Center(
+                  child: Text(s.isAr ? 'المحادثة فارغة.' : 'No history yet.'),
+                ),
+              )
+            else ...[
+              Slider(
+                min: 0,
+                max: (msgs.length - 1).toDouble(),
+                divisions: msgs.length > 1 ? msgs.length - 1 : null,
+                value: _step.toDouble().clamp(0, (msgs.length - 1).toDouble()),
+                onChanged: (v) => setState(() => _step = v.round()),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${msgs[_step].role.name.toUpperCase()}'
+                              '${msgs[_step].toolName == null ? '' : ' · ${msgs[_step].toolName}'}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: msgs[_step].isError
+                                    ? Colors.red
+                                    : Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SelectableText(
+                              msgs[_step].text.isEmpty
+                                  ? '[tool call(s): ${msgs[_step].toolCalls.map((c) => c.name).join(', ')}]'
+                                  : msgs[_step].text,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.alt_route),
+                  label: Text(
+                    s.isAr
+                        ? 'تفرّع وأكمل من الخطوة دي'
+                        : 'Fork & Continue From Here',
+                  ),
+                  onPressed: () async {
+                    final nav = Navigator.of(context);
+                    final excerpt = msgs[_step].text.length > 300
+                        ? msgs[_step].text.substring(0, 300)
+                        : msgs[_step].text;
+                    final prompt = s.isAr
+                        ? 'كمّل من الخطوة ${_step + 1} (Fork Replay):\n$excerpt'
+                        : 'Continue from step ${_step + 1} (Fork Replay):\n$excerpt';
+                    final ctrl = ref.read(
+                      chatControllerProvider(widget.repo).notifier,
+                    );
+                    nav.pop();
+                    await ctrl.newThread('Fork @#${_step + 1}');
+                    await ctrl.send(prompt);
+                  },
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -317,15 +473,30 @@ class _AutopilotTab extends ConsumerStatefulWidget {
 
 class _AutopilotTabState extends ConsumerState<_AutopilotTab> {
   final Set<int> _selected = {};
-  final List<BacklogTask> _results = [];
+  List<BacklogTask> _results = [];
   bool _running = false;
+
+  String get _prefsKey => 'backlog_digest_${widget.repo.fullName}';
+
+  @override
+  void initState() {
+    super.initState();
+    final raw = ref.read(prefsProvider).getString(_prefsKey) ?? '';
+    _results = BacklogQueueCodec.decode(raw);
+  }
+
+  Future<void> _saveResults() async {
+    await ref
+        .read(prefsProvider)
+        .setString(_prefsKey, BacklogQueueCodec.encode(_results));
+  }
 
   Future<void> _runSelected(List<IssueInfo> issues) async {
     if (_selected.isEmpty || _running) return;
     final ctrl = ref.read(chatControllerProvider(widget.repo.ref).notifier);
     setState(() {
       _running = true;
-      _results.clear();
+      _results = [];
     });
     try {
       for (final issue in issues.where((i) => _selected.contains(i.number))) {
@@ -333,10 +504,14 @@ class _AutopilotTabState extends ConsumerState<_AutopilotTab> {
           issueNumber: issue.number,
           title: issue.title,
           status: BacklogStatus.running,
+          attempts: 1,
         );
-        setState(() => _results.add(task));
+        setState(() => _results = [..._results, task]);
+        await _saveResults();
         await ctrl.newThread('Issue #${issue.number}');
-        await ctrl.send('Fix issue #${issue.number}: ${issue.title}\n${issue.body}');
+        await ctrl.send(
+          'Fix issue #${issue.number}: ${issue.title}\n${issue.body}',
+        );
         final st = ref.read(chatControllerProvider(widget.repo.ref));
         final done = task.copyWith(
           status: st.error != null
@@ -349,8 +524,12 @@ class _AutopilotTabState extends ConsumerState<_AutopilotTab> {
           tokensUsed: st.chatTokens,
         );
         setState(() {
-          _results[_results.length - 1] = done;
+          _results = [
+            for (var i = 0; i < _results.length - 1; i++) _results[i],
+            done,
+          ];
         });
+        await _saveResults();
       }
     } finally {
       if (mounted) setState(() => _running = false);
@@ -370,8 +549,8 @@ class _AutopilotTabState extends ConsumerState<_AutopilotTab> {
       children: [
         Text(
           s.isAr
-              ? 'اختر الـ Issues لتنفيذها بالتتابع في Threads منفصلة وإنتاج ملخص صباحي.'
-              : 'Select issues to run sequentially in separate threads and generate a Morning Digest.',
+              ? 'اختر الـ Issues لتنفيذها بالتتابع وحفظ ملخص الصباح تلقائياً.'
+              : 'Select issues to run sequentially with persistent Morning Digest.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 8),
@@ -413,10 +592,22 @@ class _AutopilotTabState extends ConsumerState<_AutopilotTab> {
         if (digest != null) ...[
           const Divider(height: 24),
           SelectableText(digest),
-          TextButton.icon(
-            icon: const Icon(Icons.copy),
-            label: Text(s.copy),
-            onPressed: () => Clipboard.setData(ClipboardData(text: digest)),
+          Row(
+            children: [
+              TextButton.icon(
+                icon: const Icon(Icons.copy),
+                label: Text(s.copy),
+                onPressed: () => Clipboard.setData(ClipboardData(text: digest)),
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.delete_outline),
+                label: Text(s.isAr ? 'مسح الملخص' : 'Clear'),
+                onPressed: () async {
+                  setState(() => _results = []);
+                  await _saveResults();
+                },
+              ),
+            ],
           ),
         ],
       ],
@@ -433,16 +624,34 @@ class _AdaptiveRouterTab extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final router = ref.watch(routerStoreProvider);
     final limits = {for (final m in settings.models) m.id: m.dailyLimit};
+    final streaks = router.allConsecutiveFailures();
     final health = AdaptiveRouter.evaluate(
       chain: settings.workerChain,
       tier: TaskTier.standard,
       state: router,
       dailyLimits: limits,
+      consecutiveFailures: streaks,
     );
+    final savedToday = router.savedTokensToday();
+    final savedTotal = router.savedTokensTotal();
 
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.savings_outlined, color: Colors.green),
+            title: Text(
+              s.isAr ? 'التوكنز التي تم توفيرها' : 'Tokens Saved Ledger',
+            ),
+            subtitle: Text(
+              s.isAr
+                  ? 'اليوم: $savedToday · الإجمالي: $savedTotal token'
+                  : 'Today: $savedToday · Total: $savedTotal tokens',
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
         Text(
           s.isAr
               ? 'الترتيب المقترح تلقائيًا بناءً على نسبة النجاح والحصة المتبقية:'
@@ -476,6 +685,7 @@ class _AdaptiveRouterTab extends ConsumerWidget {
               tier: TaskTier.standard,
               state: router,
               dailyLimits: limits,
+              consecutiveFailures: streaks,
             );
             ref.read(settingsProvider.notifier).setWorkerChain(next);
             ScaffoldMessenger.of(context).showSnackBar(
@@ -489,6 +699,217 @@ class _AdaptiveRouterTab extends ConsumerWidget {
             );
           },
         ),
+      ],
+    );
+  }
+}
+
+class _RepoBrainTab extends ConsumerStatefulWidget {
+  const _RepoBrainTab({required this.repo});
+  final RepoInfo repo;
+  @override
+  ConsumerState<_RepoBrainTab> createState() => _RepoBrainTabState();
+}
+
+class _RepoBrainTabState extends ConsumerState<_RepoBrainTab> {
+  final _searchC = TextEditingController();
+  final _addC = TextEditingController();
+  List<BrainEntry> _entries = [];
+
+  String get _prefsKey => 'repo_brain_${widget.repo.fullName}';
+
+  @override
+  void initState() {
+    super.initState();
+    final raw = ref.read(prefsProvider).getString(_prefsKey) ?? '';
+    _entries = RepoBrain.decodeList(raw);
+  }
+
+  @override
+  void dispose() {
+    _searchC.dispose();
+    _addC.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    await ref
+        .read(prefsProvider)
+        .setString(_prefsKey, RepoBrain.encodeList(_entries));
+  }
+
+  Future<void> _addNote() async {
+    final text = _addC.text.trim();
+    if (text.isEmpty) return;
+    final extracted = RepoBrain.extractFromText(text, source: 'manual');
+    final entry = extracted.isNotEmpty
+        ? extracted.first
+        : BrainEntry(
+            id: '${DateTime.now().microsecondsSinceEpoch}',
+            text: text,
+            kind: BrainKind.convention,
+            tags: RepoBrain.tokenize(text).take(6).toList(),
+            source: 'manual',
+            updatedAt: DateTime.now(),
+          );
+    setState(() => _entries = [entry, ..._entries]);
+    _addC.clear();
+    await _save();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final results = RepoBrain.search(_entries, _searchC.text, limit: 20);
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        TextField(
+          controller: _searchC,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            border: const OutlineInputBorder(),
+            hintText: s.isAr
+                ? 'ابحث في ذاكرة المشروع (BM25)...'
+                : 'Search Repo Brain (BM25)…',
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _addC,
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  hintText: s.isAr
+                      ? 'أضف قاعدة أو تحذير للمشروع...'
+                      : 'Add a convention or pitfall…',
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: _addNote,
+              child: Text(s.isAr ? 'حفظ' : 'Save'),
+            ),
+          ],
+        ),
+        const Divider(height: 24),
+        if (results.isEmpty)
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                s.isAr
+                    ? 'لا توجد ذكريات محفوظة بعد.'
+                    : 'No project memories saved yet.',
+              ),
+            ),
+          )
+        else
+          for (final e in results)
+            Card(
+              child: ListTile(
+                title: Text(e.text),
+                subtitle: Text(e.kind.name),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    setState(
+                      () => _entries = _entries.where((x) => x.id != e.id).toList(),
+                    );
+                    await _save();
+                  },
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+class _IdeaSpecTab extends ConsumerStatefulWidget {
+  const _IdeaSpecTab({required this.repo});
+  final RepoInfo repo;
+  @override
+  ConsumerState<_IdeaSpecTab> createState() => _IdeaSpecTabState();
+}
+
+class _IdeaSpecTabState extends ConsumerState<_IdeaSpecTab> {
+  final _ideaC = TextEditingController();
+  IdeaSpec? _spec;
+
+  @override
+  void dispose() {
+    _ideaC.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final prompt = _spec?.toPrompt(arabic: s.isAr);
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Text(
+          s.isAr
+              ? 'اكتب فكرتك بالعامية أو الإنجليزي وسنحولها لمواصفات هندسية جاهزة.'
+              : 'Type a quick idea to turn it into a structured engineering spec.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _ideaC,
+          minLines: 3,
+          maxLines: 6,
+          decoration: InputDecoration(
+            border: const OutlineInputBorder(),
+            hintText: s.isAr
+                ? 'مثال: عايز زرار في الإعدادات يصدر الشات JSON...'
+                : 'e.g. Add a button in settings to export chat as JSON…',
+          ),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          icon: const Icon(Icons.auto_fix_high),
+          label: Text(s.isAr ? 'حوّل لمواصفات' : 'Build Spec'),
+          onPressed: () {
+            final raw = _ideaC.text.trim();
+            if (raw.isEmpty) return;
+            setState(() => _spec = IdeaSpecBuilder.build(raw, arabic: s.isAr));
+          },
+        ),
+        if (prompt != null) ...[
+          const Divider(height: 24),
+          SelectableText(prompt),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              OutlinedButton.icon(
+                icon: const Icon(Icons.copy),
+                label: Text(s.copy),
+                onPressed: () => Clipboard.setData(ClipboardData(text: prompt)),
+              ),
+              FilledButton.icon(
+                icon: const Icon(Icons.send),
+                label: Text(s.isAr ? 'ابدأ التنفيذ الآن' : 'Launch Task'),
+                onPressed: () async {
+                  final ctrl = ref.read(
+                    chatControllerProvider(widget.repo.ref).notifier,
+                  );
+                  await ctrl.newThread('Spec · ${_spec!.title.substring(0, _spec!.title.length.clamp(0, 18))}');
+                  await ctrl.send(prompt);
+                  if (!context.mounted) return;
+                  Navigator.of(context).pop();
+                },
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
