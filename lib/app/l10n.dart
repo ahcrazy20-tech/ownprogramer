@@ -542,6 +542,23 @@ class S {
         ? 'FAILED'
         : 'not verified'}. Run: $url',
   );
+  String get contestNeedsModels => _t(
+    'محتاج موديلين مختلفين على الأقل من نفس المزوّد في سلسلة العمّال. زوّدهم من الإعدادات.',
+    'The contest needs at least two different models of the same provider in the worker chain. Add them in Settings.',
+  );
+  String contestStarted(int n) => _t(
+    '🏁 بدأت مسابقة $n حلول بموديلات مختلفة على فروع منفصلة. الاختبارات هتحكم.',
+    '🏁 Started a contest: $n solutions by different models on separate branches. Tests decide.',
+  );
+  String get contestNoWinner => _t(
+    '❌ ولا حل منهم رفع تعديلات. شوف لوج التشغيلات في تبويب Actions.',
+    '❌ None of the solutions pushed changes. Check the runs in Actions.',
+  );
+  String contestDone(int pr, String table) => _t(
+    '🏆 فتحت PR #$pr للحل الفايز.\n$table',
+    '🏆 Opened PR #$pr for the winning solution.\n$table',
+  );
+  String get contestButton => _t('مسابقة ٣ حلول (سحابي)', 'Best of 3 (Cloud)');
   String cloudError(String m) =>
       _t('❌ خطأ في الوكيل السحابي: $m', '❌ Cloud agent error: $m');
   String mergeNoPr(String? branch) => _t(

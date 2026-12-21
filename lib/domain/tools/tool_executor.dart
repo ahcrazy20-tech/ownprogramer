@@ -7,6 +7,7 @@ import '../../core/secret_scanner.dart';
 import '../../data/github/github_service.dart';
 import '../agent/approval.dart';
 import '../agent/task_plan.dart';
+import '../agent/task_tree.dart';
 import '../audit/repo_audit.dart';
 import '../checks_workflow.dart';
 import '../chat.dart';
@@ -149,6 +150,9 @@ class SessionState {
 
   /// The worker's own checklist (update_plan), repeated in every request.
   final TaskPlan taskPlan = TaskPlan();
+
+  /// Tree plan for big tasks (plan_tree), repeated in every request.
+  final TaskTree taskTree = TaskTree();
 
   /// Keys of files already read in this turn, cleared on every commit.
   final Set<String> readThisTurn = {};
@@ -334,6 +338,8 @@ class ToolExecutor {
           return _think(call.args);
         case ToolNames.updatePlan:
           return _updatePlan(call.args);
+        case ToolNames.planTree:
+          return _planTree(call.args);
         case ToolNames.askUser:
           return await _askUser(call.args);
         case ToolNames.revertLastCommit:
@@ -956,6 +962,33 @@ class ToolExecutor {
       throw _BadArgs(e.message);
     }
     return ToolResult('Plan saved:\n${state.taskPlan.render()}');
+  }
+
+  ToolResult _planTree(Map<String, dynamic> a) {
+    final t = state.taskTree;
+    try {
+      switch (a['action']) {
+        case 'set':
+          t.set(a['nodes']);
+        case 'mark':
+          final status = switch (a['status']) {
+            'todo' => NodeStatus.todo,
+            'doing' => NodeStatus.doing,
+            'done' => NodeStatus.done,
+            'failed' => NodeStatus.failed,
+            _ => throw _BadArgs('"status" must be todo, doing, done or failed.'),
+          };
+          final hint = t.mark(_reqStr(a, 'id'), status, note: (a['note'] as String?) ?? '');
+          return ToolResult('${t.render()}${hint.isEmpty ? '' : '\n$hint'}');
+        case 'replan':
+          t.replan(_reqStr(a, 'id'), a['children']);
+        default:
+          throw _BadArgs('"action" must be set, mark or replan.');
+      }
+    } on FormatException catch (e) {
+      throw _BadArgs(e.message);
+    }
+    return ToolResult('Tree saved:\n${t.render()}');
   }
 
   Future<ToolResult> _askUser(Map<String, dynamic> a) async {

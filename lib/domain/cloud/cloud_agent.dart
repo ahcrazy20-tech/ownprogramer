@@ -10,9 +10,14 @@ class CloudAgent {
   static const workflowPath = '.github/workflows/repopilot-agent.yml';
   static const scriptPath = '.github/repopilot/agent.py';
   static const keySecret = 'REPOPILOT_LLM_KEY';
+
+  /// Present in workflows that name each run after its branch and queue per
+  /// branch, so several agents can run in parallel (contest / team).
+  static const parallelMarker = 'run-name:';
   static String get script => cloudAgentScript;
 
   static const workflowYaml = r'''name: RepoPilot cloud agent
+run-name: RepoPilot cloud agent · ${{ inputs.branch }}
 on:
   workflow_dispatch:
     inputs:
@@ -39,7 +44,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: repopilot-agent-${{ github.ref }}
+  group: repopilot-agent-${{ inputs.branch || github.ref }}
   cancel-in-progress: false
 jobs:
   agent:

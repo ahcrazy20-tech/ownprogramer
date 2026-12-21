@@ -4,6 +4,7 @@ import 'agent_loop.dart';
 import 'approval.dart';
 import '../tools/edit_guards.dart';
 import 'leader.dart';
+import 'skeptic.dart';
 
 /// What the reviewers concluded at the end of a turn (null = did not run).
 class TurnOutcome {
@@ -51,7 +52,15 @@ class TurnOrchestrator {
     this.usageCheck,
     this.ciFacts,
     this.preload,
+    this.skeptic,
+    this.maxSkepticRounds = 1,
   });
+
+  /// Optional self-doubt step after the reviewers approve: another model tries
+  /// to break the change with real tests; only reproduced defects go back to
+  /// the worker (see [Skeptic]).
+  final Future<SkepticReport?> Function(String request, String summary, String diff)? skeptic;
+  final int maxSkepticRounds;
 
   /// Reads the files the plan names so the worker does not spend requests
   /// exploring (returns text appended to the worker's system prompt).
@@ -183,6 +192,31 @@ class TurnOrchestrator {
     var round = 0;
     var debugRound = 0;
     var debugEnabled = debugger != null && maxDebugRounds > 0;
+    var skepticRounds = 0;
+
+    /// True when the skeptic reproduced a defect and the worker must go again.
+    Future<bool> skepticSaysRedo(String summary, String diff) async {
+      final sk = skeptic;
+      if (sk == null || skepticRounds >= maxSkepticRounds || leaderOk == false) return false;
+      skepticRounds++;
+      try {
+        final rep = await sk(request, summary, diff);
+        if (rep == null) return false;
+        if (rep.clean) {
+          note('🕵️✅ ${rep.summary()}');
+          return false;
+        }
+        onLesson?.call('Skeptic reproduced: ${rep.confirmed.map((c) => c.attack.title).join('; ')}');
+        note('🕵️🔁 ${rep.summary()}\n${rep.confirmed.map((c) => '• ${c.attack.title}').join('\n')}');
+        final fb = ChatMessage.user(rep.feedbackForWorker());
+        history.add(fb);
+        onEvent(AgentMessageAdded(fb));
+        return true;
+      } on AppException catch (e) {
+        note('⚠️ ${e.message}');
+        return false;
+      }
+    }
     while (true) {
       await worker.run(
         history: history,
@@ -193,7 +227,7 @@ class TurnOrchestrator {
         overBudget: overBudget,
       );
       if (isCancelled?.call() ?? false) return outcome();
-      if (lead == null && !debugEnabled) return outcome();
+      if (lead == null && !debugEnabled && skeptic == null) return outcome();
       if (commitsThisTurn() == 0) return outcome(); // nothing to review
 
       final String diff;
@@ -283,7 +317,10 @@ class TurnOrchestrator {
       if (feedback) continue;
 
       final dbg = debugger;
-      if (dbg == null || !debugEnabled) return outcome();
+      if (dbg == null || !debugEnabled) {
+        if (await skepticSaysRedo(summary, diff)) continue;
+        return outcome();
+      }
       try {
         final (verdict, reply) = await dbg.debugReview(
           languageName: languageName,
@@ -295,6 +332,7 @@ class TurnOrchestrator {
         debugOk = verdict.approved;
         if (verdict.approved) {
           note('🐞✅ ${reply.label}: ${verdict.summary}');
+          if (await skepticSaysRedo(summary, diff)) continue;
           return outcome();
         }
         final issues = verdict.issues

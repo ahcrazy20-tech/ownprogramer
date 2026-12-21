@@ -8,6 +8,7 @@ import '../../app/mcp_servers.dart';
 import '../../app/providers.dart';
 import '../../data/docs/package_docs_service.dart';
 import '../../data/github/github_service.dart';
+import '../../data/github/cloud_swarm.dart';
 import '../../data/github/workflow_runner.dart';
 import '../../app/settings.dart';
 import '../../core/errors.dart';
@@ -20,6 +21,8 @@ import '../../domain/agent/context_monitor.dart';
 import '../../domain/test_first.dart';
 import '../../domain/agent/leader.dart';
 import '../../domain/agent/orchestrator.dart';
+import '../../domain/agent/skeptic.dart';
+import '../../domain/verify/sandbox.dart';
 import '../../domain/agent/post_merge.dart';
 import '../../domain/model_config.dart';
 import '../../domain/platform_scope.dart';
@@ -97,6 +100,7 @@ class ChatController extends Notifier<ChatState> {
     _session.workingBranch = null;
     _session.openPrNumber = null;
     _session.taskPlan.clear();
+    _session.taskTree.clear();
     _session.failedRunObservations = 0;
     _session.readThisTurn.clear();
     _session.seedFromHistory(_history);
@@ -261,6 +265,7 @@ class ChatController extends Notifier<ChatState> {
     _session.workingBranch = null;
     _session.openPrNumber = null;
     _session.taskPlan.clear();
+    _session.taskTree.clear();
     _session.failedRunObservations = 0;
     _session.readThisTurn.clear();
     final store = ref.read(chatStoreProvider);
@@ -626,6 +631,9 @@ class ChatController extends Notifier<ChatState> {
         comparer: comparer,
         onLesson: _lesson,
         maxDebugRounds: settings.maxDebugRounds,
+        skeptic: (debugger ?? leader) == null || small
+            ? null
+            : (req, summary, diff) => _skeptic(gh, (debugger ?? leader)!, langName, req, summary, diff),
         languageName: langName,
         repoName: repo.fullName,
         tree: _tree!,
@@ -687,7 +695,10 @@ class ChatController extends Notifier<ChatState> {
             bugFixTest: _session.requireTest,
             testFirst: settings.testFirst,
             platformScope: _session.platformScope,
-            taskPlan: _session.taskPlan.render(),
+            taskPlan: [
+              _session.taskPlan.render(),
+              if (!_session.taskTree.isEmpty) 'TASK TREE (plan_tree):\n${_session.taskTree.render()}',
+            ].where((e) => e.isNotEmpty).join('\n\n'),
             facts: [
               if (_session.misplacedWorkflows.isNotEmpty)
                 'Workflow file(s) outside .github/workflows/ (GitHub never runs them): ${_session.misplacedWorkflows.join(', ')}',
@@ -800,6 +811,43 @@ class ChatController extends Notifier<ChatState> {
     return t.length > max ? '${t.substring(0, max)}…' : t;
   }
 
+  /// Self-doubt step: another model writes tests that try to break the change
+  /// and the sandbox runs them. Skipped (null) when the sandbox cannot run.
+  Future<SkepticReport?> _skeptic(
+    GitHubService gh,
+    Leader model,
+    String langName,
+    String request,
+    String summary,
+    String diff,
+  ) async {
+    final branch = _session.workingBranch;
+    if (branch == null) return null;
+    final root = await gh.listDirectory(repo, '', ref: branch);
+    final kind = SandboxWorkflow.kindFor(root.map((e) => e.name));
+    final (framework, dir) = switch (kind) {
+      'flutter' => ('Dart flutter_test (import package:flutter_test/flutter_test.dart)', 'test'),
+      'python' => ('Python pytest', 'tests'),
+      'node' => ('Jest', 'tests'),
+      _ => ('', ''),
+    };
+    if (framework.isEmpty) return null;
+    final wf = await gh.readFileOrNull(repo, SandboxWorkflow.path, ref: branch, maxChars: 50);
+    if (wf == null) {
+      _session.log('skeptic skipped: sandbox workflow not on the branch');
+      return null;
+    }
+    return Skeptic(model, ActionsWorkflowRunner(gh, repo)).challenge(
+      languageName: langName,
+      request: request,
+      workerSummary: summary,
+      diff: diff,
+      branch: branch,
+      testFramework: framework,
+      testDir: dir,
+    );
+  }
+
   /// Runs [task] inside GitHub Actions (real checkout, real build), then
   /// opens a PR for the pushed branch. The model key goes to an Actions
   /// secret, encrypted; it is never committed or logged.
@@ -902,6 +950,88 @@ class ChatController extends Notifier<ChatState> {
       _session.commitsThisTurn = 1;
       state = state.copyWith(prNumber: pr.number, branch: branch);
       _note(s.cloudDone(pr.number, result.built, result.runUrl));
+    } on AppException catch (e) {
+      _note(s.cloudError(e.message));
+    } finally {
+      state = state.copyWith(running: false);
+    }
+  }
+
+  /// Best-of-3: the same hard task goes to up to three different models of one
+  /// provider, each in its own cloud run and branch; the one whose own build
+  /// and tests pass wins and gets the PR.
+  Future<void> runContest(String task) async {
+    if (state.running || task.trim().isEmpty) return;
+    final settings = ref.read(settingsProvider);
+    final s = S(settings.languageCode);
+    final store = ref.read(secureStoreProvider);
+    _cancelled = false;
+    state = state.copyWith(running: true, error: null);
+    _history.add(ChatMessage.user(task.trim()));
+    state = state.copyWith(messages: List.of(_history));
+    try {
+      final gh = requireGitHub(ref);
+      final svc = CloudAgentService(gh);
+      final usable = await ProviderSelector(state.modelId).usable(settings, store);
+      final id = state.modelId != 'auto'
+          ? state.modelId
+          : settings.workerChain.firstWhere(usable.contains, orElse: () => '');
+      if (id.isEmpty || !settings.models.any((m) => m.id == id)) {
+        _note(s.cloudNoModel);
+        return;
+      }
+      final first = settings.modelById(id);
+      final key = await store.aiKey(first.keyRef);
+      if (key == null || key.isEmpty || first.model.isEmpty) {
+        _note(s.cloudNoModel);
+        return;
+      }
+      if (!await svc.isInstalled(repo) || !await svc.supportsParallel(repo)) {
+        final pr = await svc.install(repo, upgrade: true);
+        if (pr != null) {
+          _session.openPrNumber = pr.number;
+          state = state.copyWith(prNumber: pr.number);
+          _note(s.cloudInstallOpened(pr.number));
+        }
+        return;
+      }
+      final baseUrl = CloudAgent.baseUrlFor(first);
+      final models = SolutionContest.pickModels([
+        CloudAgent.modelFor(first),
+        for (final fid in settings.workerChain)
+          if (settings.models.any((m) => m.id == fid))
+            if (CloudAgent.baseUrlFor(settings.modelById(fid)) == baseUrl)
+              CloudAgent.modelFor(settings.modelById(fid)),
+      ]);
+      if (models.length < 2) {
+        _note(s.contestNeedsModels);
+        return;
+      }
+      await svc.uploadKey(repo, key);
+      final tree = await gh.getTree(repo);
+      final cmd = CloudAgent.buildCommandFor(tree.map((e) => e.path));
+      _note(s.contestStarted(models.length));
+      final outcome = await SolutionContest(CloudSwarm(svc), gh).run(
+        repo,
+        task.trim(),
+        swarmSlug(task),
+        models,
+        baseUrl: baseUrl,
+        buildCmd: cmd,
+        isCancelled: () => _cancelled,
+        onStatus: (m, st) => _session.log('contest ${m.label}: $st'),
+      );
+      final pr = outcome.pr;
+      if (pr == null) {
+        _note(s.contestNoWinner);
+        return;
+      }
+      _session.workingBranch = outcome.ranked.first.candidate.branch;
+      _session.openPrNumber = pr.number;
+      state = state.copyWith(prNumber: pr.number, branch: _session.workingBranch);
+      _note(s.contestDone(pr.number, [
+        for (final r in outcome.ranked) '${r.candidate.label}: ${r.summary}',
+      ].join('\n')));
     } on AppException catch (e) {
       _note(s.cloudError(e.message));
     } finally {

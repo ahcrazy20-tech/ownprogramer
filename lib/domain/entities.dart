@@ -150,9 +150,13 @@ class WorkflowRunInfo {
     this.runNumber,
     this.path = '',
     this.headSha = '',
+    this.title = '',
   });
   final int id;
   final String name;
+
+  /// The run's display title (the `run-name` of the workflow).
+  final String title;
   final String headSha;
   final String path; // .github/workflows/<file>.yml
   final String status; // queued | in_progress | completed
@@ -179,6 +183,7 @@ class WorkflowRunInfo {
     runNumber: j['run_number'] as int?,
     path: (j['path'] as String?) ?? '',
     headSha: (j['head_sha'] as String?) ?? '',
+    title: (j['display_title'] as String?) ?? '',
   );
 }
 
