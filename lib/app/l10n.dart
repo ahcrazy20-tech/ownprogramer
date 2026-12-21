@@ -72,6 +72,17 @@ class S {
     return clip;
   }
 
+  String get routeOrderTitle =>
+      _t('ترتيب الموديلات الفعلي', 'Actual model order');
+  String get routeOrderHelp => _t(
+    'اللي التطبيق هيجرّبه بالترتيب لكل نوع مهمة (الموديلات من غير مفتاح بتتخطّى)',
+    'What the app tries, in order, for each task type (models without a key are skipped)',
+  );
+  String get routeNoKey => _t('مفيش مفتاح', 'no key');
+  String get routeHard => _t('مهام كبيرة (هيكلة / ميزة جديدة)', 'Big tasks');
+  String get routeStandard => _t('تعديل كود', 'Code changes');
+  String get routeLight => _t('أسئلة وشرح', 'Questions & explanations');
+  String get routeLeader => _t('القائد (تخطيط ومراجعة)', 'Leader (plan & review)');
   String get testKeys => _t('اختبر كل المفاتيح', 'Test all keys');
   String keyTestLine(String slot, String status, String detail) =>
       '$slot: $status${detail.isEmpty ? '' : '\n   $detail'}';

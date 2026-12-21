@@ -31,6 +31,57 @@ class ProviderSelector {
     for (final m in s.models) m.id: m.dailyLimit,
   };
 
+  /// Ordered worker model ids the app will try for [tier] (pure: also used
+  /// by the settings screen to show the real routing order).
+  static List<String> workerOrder(
+    AppSettings s,
+    Set<String> usable,
+    TaskTier tier,
+    RouterSnapshot router,
+  ) {
+    var ids = ModelRouter.order(
+      chain: s.workerChain,
+      available: usable,
+      tier: tier,
+      state: router,
+      dailyLimits: {for (final m in s.models) m.id: m.dailyLimit},
+    );
+    // Tiny per-request limits (e.g. Groq 8K) cannot hold an agent prompt:
+    // keep them only for light tasks, or when nothing else is available.
+    if (tier != TaskTier.light) {
+      final roomy = ids.where((id) {
+        final lim = knownRequestLimit(s.modelById(id));
+        return lim == null || lim >= 12000;
+      }).toList();
+      if (roomy.isNotEmpty) ids = roomy;
+      // Light-only models never run code-changing tasks unless nothing else
+      // is usable.
+      final capable =
+          ids.where((id) => !ModelConfig.lightOnly.contains(id)).toList();
+      if (capable.isNotEmpty) ids = capable;
+      // Strong models (the leader chain) go first.
+      final strong = s.leaderChain.where(ids.contains).toList();
+      ids = [...strong, ...ids.where((id) => !strong.contains(id))];
+    }
+    // Big tasks read lots of code: try 1M-context models before the rest.
+    if (tier == TaskTier.hard) ids = preferLongContext(ids, s.modelById);
+    return ids;
+  }
+
+  /// Ordered leader ids for [tier].
+  static List<String> leaderOrder(
+    AppSettings s,
+    Set<String> usable,
+    TaskTier tier,
+    RouterSnapshot router,
+  ) => ModelRouter.order(
+    chain: s.leaderChain,
+    available: usable,
+    tier: tier,
+    state: router,
+    dailyLimits: {for (final m in s.models) m.id: m.dailyLimit},
+  );
+
   Future<List<LlmProvider>> workers(
     AppSettings s,
     SecureStore store,
@@ -38,36 +89,12 @@ class ProviderSelector {
     TaskTier tier,
   ) async {
     if (modelId == 'auto') {
-      var ids = ModelRouter.order(
-        chain: s.workerChain,
-        available: await usable(s, store),
-        tier: tier,
-        state: router,
-        dailyLimits: limits(s),
+      final ids = workerOrder(
+        s,
+        await usable(s, store),
+        tier,
+        router,
       );
-      // Tiny per-request limits (e.g. Groq 8K) cannot hold an agent prompt:
-      // keep them only for light tasks, or when nothing else is available.
-      if (tier != TaskTier.light) {
-        final roomy = ids.where((id) {
-          final lim = knownRequestLimit(s.modelById(id));
-          return lim == null || lim >= 12000;
-        }).toList();
-        if (roomy.isNotEmpty) ids = roomy;
-      }
-      // Light-only models (Flash-Lite, Llama 3.3) never run code-changing
-      // tasks unless nothing else is usable.
-      if (tier != TaskTier.light) {
-        final capable = ids.where((id) => !ModelConfig.lightOnly.contains(id)).toList();
-        if (capable.isNotEmpty) ids = capable;
-      }
-      // Code-changing tasks: strong models (the leader chain) go first; weak
-      // free-tier models stay only as the last fallback.
-      if (tier != TaskTier.light) {
-        final strong = s.leaderChain.where(ids.contains).toList();
-        ids = [...strong, ...ids.where((id) => !strong.contains(id))];
-      }
-      // Big tasks read lots of code: try 1M-context models before the rest.
-      if (tier == TaskTier.hard) ids = preferLongContext(ids, s.modelById);
       if (ids.isEmpty) {
         throw LlmAuthException(
           'No worker model is ready. Add a key and pick a model in Settings.',
