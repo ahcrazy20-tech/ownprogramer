@@ -130,7 +130,7 @@ public class AppLockService extends Service {
         isTrue,
       );
       expect(
-        Leader.isBadProviderConfig(QuotaException('rate limit', statusCode: 429)),
+        Leader.isBadProviderConfig(QuotaException('rate limit')),
         isFalse,
       );
     });
