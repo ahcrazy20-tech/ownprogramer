@@ -49,17 +49,32 @@ class ReviewVerdict {
 }
 
 /// The strong "leader" model: one request to plan, one to review. It never
-/// calls tools. Tries its providers in order when one is out of quota.
+/// calls tools. Tries its providers in order when one fails (429/400/5xx).
 class Leader {
-  Leader(this.providers, {this.onRequest, this.onFailure, this.onUsage});
+  Leader(
+    this.providers, {
+    this.onRequest,
+    this.onFailure,
+    this.onUsage,
+    this.onBadConfig,
+  });
 
   final List<LlmProvider> providers;
   final void Function(String providerId)? onRequest;
   final void Function(String providerId, Object error)? onFailure;
   final void Function(String providerId, LlmUsage usage)? onUsage;
 
+  /// Called when a leader provider returns HTTP 400/404 (bad model/payload) so
+  /// the app can auto-quarantine it instead of repeatedly wasting turns.
+  final void Function(String providerId, int statusCode)? onBadConfig;
+
+  /// True for HTTP errors indicating a broken/unsupported model configuration.
+  static bool isBadProviderConfig(LlmException e) =>
+      e.statusCode == 400 || e.statusCode == 404 || e.statusCode == 422;
+
   Future<LeaderReply> ask(String system, String user) async {
     Object? last;
+    final errors = <String>[];
     for (final p in providers) {
       onRequest?.call(p.id);
       try {
@@ -77,13 +92,17 @@ class Leader {
         return LeaderReply(text, p.id, p.label);
       } on LlmException catch (e) {
         last = e;
+        errors.add('${p.label} (${e.statusCode ?? "err"})');
+        if (isBadProviderConfig(e)) {
+          onBadConfig?.call(p.id, e.statusCode!);
+        }
         onFailure?.call(p.id, e);
       }
     }
     throw LeaderUnavailable(
       last == null
           ? 'No leader model is configured.'
-          : 'All leader models failed: $last',
+          : 'All leader models failed [${errors.join(", ")}]: $last',
     );
   }
 
@@ -138,7 +157,7 @@ You are the LEAD reviewer. A worker model implemented a task; review its diff.
 Answer ONLY with JSON, no prose, no code fences:
 {"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
 Approve when the change is correct, complete and safe. Ask for changes only for real bugs, missing requirements, broken builds, leaked secrets or clear convention violations. At most 5 issues.
-Always check: (1) existing files were patched, not rewritten wholesale, unless the task is a new app or a rewrite; (2) no public function/class/property was deleted or renamed while other files still use it (compile break); (3) no unrelated files were touched; (4) if the FACTS say the diff is incomplete, do NOT approve blindly: only approve when the visible parts and the file list make the change clearly safe; (5) the PR/worker summary must not claim features, files or UI that are not in the diff; (6) every new name the code uses is defined or imported; (7) the user's explicit limits (e.g. Android only) were respected and CI of an out-of-scope platform is not used as an argument for or against the change; (8) the worker does not claim "it works/compiles" without CI evidence, and a CI run that stopped before compile/test proves nothing. The FACTS block is computed by the app: treat it as true.''';
+Always check: (1) existing files were patched, not rewritten wholesale, unless the task is a new app or a rewrite; (2) no public function/class/property was deleted or renamed while other files still use it (compile break); (3) no unrelated files were touched; (4) if the FACTS say the diff is incomplete, do NOT approve blindly: only approve when the visible parts and the file list make the change clearly safe; (5) the PR/worker summary must not claim features, files or UI that are not in the diff; (6) every new name the code uses is defined or imported; (7) the user's explicit limits (e.g. Android only) were respected and CI of an out-of-scope platform is not used as an argument for or against the change; (8) the worker does not claim "it works/compiles" without CI evidence, and a CI run that stopped before compile/test proves nothing; (9) IMPORTANT: do NOT repeatedly reject a sound code patch solely because a manually triggered `workflow_dispatch` run is not shown in `check_branch_ci()` — flag the missing CI check as a note inside summary and ask for changes ONLY for concrete code bugs or missing requirements. For Android apps targeting SDK 34+, also check that layout XML attributes include `android:` before `id=`, `specialUse` foreground services declare `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`, and `startForeground` passes the service type flag. The FACTS block is computed by the app: treat it as true.''';
     final user =
         'User request:\n$request\n\nPlan:\n${plan.isEmpty ? '(none)' : plan}\n\n'
         'Worker summary:\n$workerSummary\n\n${_factsBlock(diff, extraFacts)}Diff:\n$diff';
@@ -180,7 +199,7 @@ max 220 words, no code, numbered steps, files to change, pitfalls. Do not mentio
     final system =
         '''
 You are a DEBUGGING specialist doing a second review after the lead reviewer approved a change.
-Hunt for real bugs only: null-safety errors, async/await misuse, off-by-one, wrong imports or names, broken logic, crashes, security problems, leaked secrets.
+Hunt for real bugs only: null-safety errors, async/await misuse, off-by-one, wrong imports or names, broken logic, crashes, Android 14 foreground-service / XML `android:id` bugs, security problems, leaked secrets.
 Answer ONLY with JSON, no prose, no code fences:
 {"verdict":"approve"|"changes","summary":"one or two sentences in $languageName","issues":[{"file":"path","problem":"...","fix":"..."}]}
 Ignore style. At most 5 issues.''';
