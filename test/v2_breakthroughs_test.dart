@@ -18,14 +18,12 @@ class _FakeRouterSnapshot implements RouterSnapshot {
   _FakeRouterSnapshot({
     this.records = const {},
     this.used = const {},
-    this.cooldowns = const {},
   });
   final Map<String, (int, int)> records;
   final Map<String, int> used;
-  final Map<String, DateTime> cooldowns;
 
   @override
-  DateTime? cooldownUntil(String modelId) => cooldowns[modelId];
+  DateTime? cooldownUntil(String modelId) => null;
 
   @override
   (int, int) record(String modelId, TaskTier tier) =>
