@@ -37,7 +37,7 @@ class TaskClassifier {
   static TaskTier classifyInContext(String text, List<String> userTexts) {
     final own = classify(text);
     final t = text.trim();
-    if (own != TaskTier.light || (t.length > 40 && !_continuation.hasMatch(t))) {
+    if (own != TaskTier.light || !_continuation.hasMatch(t)) {
       return own;
     }
     var best = own;
