@@ -297,4 +297,45 @@ void main() {
         .buildBody('s', [ChatMessage.user('x')], const []);
     expect((body['generationConfig'] as Map)['maxOutputTokens'], GeminiProvider.maxOutputTokens);
   });
+
+  test('OpenAI body caps max_tokens', () {
+    final body = OpenAICompatibleProvider(
+      baseUrl: 'https://x/v1', apiKey: 'k', model: 'm', label: 'O', id: 'o',
+    ).buildBody('s', [ChatMessage.user('x')], const []);
+    expect(body['max_tokens'], OpenAICompatibleProvider.defaultMaxTokens);
+  });
+
+  test('OpenRouter "can only afford N" is retried once with a smaller cap', () async {
+    var n = 0;
+    final adapter = FakeAdapter((o) {
+      n++;
+      if (n == 1) {
+        return jsonBody({
+          'error': {
+            'message': 'This request requires more credits, or fewer max_tokens. '
+                'You requested up to 16384 tokens, but can only afford 9090.'
+          }
+        }, status: 402);
+      }
+      return sseBody([
+        {
+          'choices': [
+            {'delta': {'content': 'ok'}},
+          ],
+        },
+        '[DONE]',
+      ]);
+    });
+    final p = OpenAICompatibleProvider(
+      baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'k', model: 'm',
+      label: 'O', id: 'o', dio: dioWith(adapter),
+    );
+    final chunks = await p
+        .stream(systemPrompt: 's', messages: [ChatMessage.user('x')], tools: const [])
+        .toList();
+    expect(chunks.whereType<TextChunk>().single.text, 'ok');
+    expect(adapter.requests.length, 2);
+    expect(OpenAICompatibleProvider.affordableTokens('can only afford 9090.'), 9090);
+    expect((adapter.requests.last.data as String).contains('"max_tokens":9058'), isTrue);
+  });
 }
