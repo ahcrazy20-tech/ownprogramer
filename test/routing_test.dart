@@ -183,8 +183,8 @@ void main() {
     expect(store.usedToday('m'), 0);
   });
 
-  test('default leader order starts with GLM 5.3 and uses free models', () {
-    expect(ModelConfig.defaultLeaderChain.first, 'lead-glm');
+  test('default leader order starts with NVIDIA Kimi and uses free models', () {
+    expect(ModelConfig.defaultLeaderChain.first, 'nvidia-kimi');
     for (final m in ModelConfig.leaderPresets) {
       expect(m.model, endsWith(':free'));
       expect(m.baseUrl, contains('openrouter.ai'));

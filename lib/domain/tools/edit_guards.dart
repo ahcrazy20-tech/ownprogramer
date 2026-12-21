@@ -603,3 +603,63 @@ List<String> planFiles(String plan, String tree, {int max = 4}) {
   }
   return out;
 }
+
+// ---- Test-file protection -------------------------------------------------
+
+final _testPathRe = RegExp(
+  r'(^|/)(test|tests|__tests__|androidtest|spec)/|[_.\-]?(test|tests|spec)\.[a-z]+$|Test\.(java|kt)$|Tests?\.(cs|swift)$',
+  caseSensitive: false,
+);
+
+/// True for files that look like automated tests.
+bool looksLikeTestFile(String path) => _testPathRe.hasMatch(path);
+
+final _testMarkerRe = RegExp(
+  r'(@Test\b|\btest\s*\(|\btestWidgets\s*\(|\bit\s*\(|\bdef\s+test_|\bfun\s+`?test|\bvoid\s+test\w*\s*\(|\bfunc\s+test\w*\s*\()',
+);
+
+/// Rough number of test cases in a test file.
+int testCount(String text) => _testMarkerRe.allMatches(text).length;
+
+/// Why a change to an existing test file must be refused, or null.
+/// [wasRead]: the agent read the file before changing it.
+/// [allowRemoval]: the user explicitly asked to remove or shrink tests.
+String? testFileProblem({
+  required String path,
+  required String? oldText,
+  required String? newText,
+  required bool wasRead,
+  required bool allowRemoval,
+}) {
+  if (oldText == null || !looksLikeTestFile(path) || oldText == newText) return null;
+  if (newText == null) {
+    return allowRemoval
+        ? null
+        : 'Blocked: "$path" is a test file and deleting tests is not allowed '
+            'unless the user asked for it. Keep it, or fix the test instead.';
+  }
+  if (!wasRead) {
+    return 'Blocked: "$path" is an existing test file you have not read. '
+        'read_file it first and edit it with small edit_file patches that '
+        'keep every existing test.';
+  }
+  final before = testCount(oldText);
+  final after = testCount(newText);
+  final oldLines = lineCount(oldText);
+  final newLines = lineCount(newText);
+  final fewerTests = after < before;
+  final shrunk = oldLines >= 10 && newLines < oldLines * 0.7;
+  if ((fewerTests || shrunk) && !allowRemoval) {
+    return 'Blocked: this change shrinks the test file "$path" '
+        '(tests $before -> $after, lines $oldLines -> $newLines). Existing '
+        'tests must stay. Add new tests or fix the failing ones instead of '
+        'deleting or rewriting them.';
+  }
+  return null;
+}
+
+/// True when the user explicitly asks to delete or shrink tests.
+bool intentAllowsTestRemoval(String text) => RegExp(
+  r'(remove|delete|drop|rewrite|replace)\s+(the\s+|all\s+|old\s+)?tests?|(احذف|امسح|شيل|اشيل|ازل|أزل)\s+(ال)?(اختبار|اختبارات|تيست|تستات)',
+  caseSensitive: false,
+).hasMatch(text);

@@ -132,6 +132,10 @@ Future<LlmProvider> buildLlmProvider(
       : KeyRotatingProvider(providers);
 }
 
+/// A provider that uses exactly [key] (no rotation); used by the key test.
+LlmProvider buildSingleKeyProvider(ModelConfig m, String key, {Dio? dio}) =>
+    _buildWithKey(m, key, dio);
+
 LlmProvider _buildWithKey(ModelConfig m, String key, Dio? dio) {
   switch (m.kind) {
     case ProviderKind.gemini:

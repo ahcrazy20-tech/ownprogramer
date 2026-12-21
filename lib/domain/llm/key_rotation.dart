@@ -4,29 +4,38 @@ import '../chat.dart';
 import 'llm_provider.dart';
 
 /// Wraps one provider instance per API key of the same provider family.
-/// When a key hits quota (429) or a transient server error (408/5xx) before
-/// any output was produced, the next key is used; the working key is kept for
-/// later calls. After the last key the error is rethrown so the agent loop can
-/// fall back to the next model.
+///
+/// Rules (set by the user):
+/// - A per-minute limit moves to the next key of the same model; the earlier
+///   key is used again as soon as its minute window is over (keys are always
+///   tried in order, first key first).
+/// - A daily limit / empty balance parks that key until the next UTC day.
+/// - Only when every key is out for the day is the error rethrown, so the
+///   agent loop can fall back to another model. If all keys only hit the
+///   minute limit, we wait for the first one to recover (at most
+///   [maxMinuteWait]) instead of leaving the model.
 class KeyRotatingProvider implements LlmProvider {
   KeyRotatingProvider(
     this.inner, {
-    this.quotaCooldown = const Duration(minutes: 10),
+    this.minuteCooldown = const Duration(seconds: 60),
     this.transientCooldown = const Duration(seconds: 30),
+    this.maxMinuteWait = const Duration(seconds: 70),
     DateTime Function()? now,
+    Future<void> Function(Duration)? sleep,
   }) : assert(inner.isNotEmpty),
        _now = now ?? DateTime.now,
-       _coolUntil = List<DateTime?>.filled(inner.length, null);
+       _sleep = sleep ?? Future<void>.delayed,
+       _coolUntil = List<DateTime?>.filled(inner.length, null),
+       _dailyOut = List<bool>.filled(inner.length, false);
 
   final List<LlmProvider> inner;
-
-  /// How long a key that hit its quota (or a transient error) is skipped, so
-  /// later calls go straight to a healthy key of the same model. If every key
-  /// is cooling down they are all tried anyway.
-  final Duration quotaCooldown;
+  final Duration minuteCooldown;
   final Duration transientCooldown;
+  final Duration maxMinuteWait;
   final DateTime Function() _now;
+  final Future<void> Function(Duration) _sleep;
   final List<DateTime?> _coolUntil;
+  final List<bool> _dailyOut;
   int _current = 0;
 
   bool _cooling(int i) {
@@ -45,6 +54,11 @@ class KeyRotatingProvider implements LlmProvider {
   static bool _rotatable(Object e) =>
       e is QuotaException || (e is LlmException && isTransientStatus(e.statusCode));
 
+  DateTime _nextMidnightUtc() {
+    final t = _now().toUtc();
+    return DateTime.utc(t.year, t.month, t.day + 1);
+  }
+
   @override
   Stream<LlmChunk> stream({
     required String systemPrompt,
@@ -52,32 +66,55 @@ class KeyRotatingProvider implements LlmProvider {
     required List<ToolSpec> tools,
   }) async* {
     Object? lastError;
-    final order = <int>[
-      for (var t = 0; t < inner.length; t++) (_current + t) % inner.length,
-    ];
-    final ready = order.where((i) => !_cooling(i)).toList();
-    for (final idx in ready.isEmpty ? order : ready) {
-      var emitted = false;
-      try {
-        await for (final c in inner[idx].stream(
-          systemPrompt: systemPrompt,
-          messages: messages,
-          tools: tools,
-        )) {
-          emitted = true;
-          yield c;
+    while (true) {
+      final ready = [
+        for (var i = 0; i < inner.length; i++)
+          if (!_cooling(i)) i,
+      ];
+      if (ready.isEmpty) {
+        // Everything is cooling. Wait only if the soonest recovery is a
+        // minute-limit one; daily-out keys mean: let another model take over.
+        final minuteKeys = [
+          for (var i = 0; i < inner.length; i++)
+            if (!_dailyOut[i]) _coolUntil[i]!,
+        ]..sort();
+        if (minuteKeys.isEmpty) throw lastError!;
+        final wait = minuteKeys.first.difference(_now());
+        if (wait > maxMinuteWait) throw lastError!;
+        if (wait > Duration.zero) await _sleep(wait);
+        continue;
+      }
+      for (final idx in ready) {
+        var emitted = false;
+        try {
+          await for (final c in inner[idx].stream(
+            systemPrompt: systemPrompt,
+            messages: messages,
+            tools: tools,
+          )) {
+            emitted = true;
+            yield c;
+          }
+          _current = idx;
+          return;
+        } catch (e) {
+          if (emitted || !_rotatable(e)) rethrow;
+          lastError = e;
+          if (e is QuotaException && e.daily) {
+            _dailyOut[idx] = true;
+            _coolUntil[idx] = _nextMidnightUtc();
+          } else if (e is QuotaException) {
+            _dailyOut[idx] = false;
+            final ra = e.retryAfter;
+            _coolUntil[idx] = _now().add(
+              ra != null && ra > Duration.zero ? ra : minuteCooldown,
+            );
+          } else {
+            _dailyOut[idx] = false;
+            _coolUntil[idx] = _now().add(transientCooldown);
+          }
         }
-        _current = idx;
-        _coolUntil[idx] = null;
-        return;
-      } catch (e) {
-        if (emitted || !_rotatable(e)) rethrow;
-        lastError = e;
-        _coolUntil[idx] = _now().add(
-          e is QuotaException ? quotaCooldown : transientCooldown,
-        );
       }
     }
-    throw lastError!;
   }
 }
