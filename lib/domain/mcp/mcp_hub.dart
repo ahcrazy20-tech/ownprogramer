@@ -81,7 +81,10 @@ class McpHub {
     final out = <ToolSpec>[];
     for (final c in connections) {
       final srv = slug(c.config.name, max: 12);
-      for (final t in c.tools.take(maxToolsPerServer)) {
+      for (final t
+          in c.tools
+              .where((t) => !c.config.disabledTools.contains(t.name))
+              .take(maxToolsPerServer)) {
         var name = '$prefix${srv}__${slug(t.name, max: 64)}';
         if (name.length > 64) name = name.substring(0, 64);
         var unique = name;

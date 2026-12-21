@@ -30,6 +30,20 @@ class McpServersNotifier extends Notifier<List<McpServerConfig>> {
   Future<void> setEnabled(String id, bool on) =>
       _set([for (final x in state) x.id == id ? x.copyWith(enabled: on) : x]);
 
+  Future<void> setToolEnabled(String serverId, String toolName, bool on) {
+    return _set([
+      for (final x in state)
+        if (x.id == serverId)
+          x.copyWith(
+            disabledTools: on
+                ? (Set<String>.of(x.disabledTools)..remove(toolName))
+                : (Set<String>.of(x.disabledTools)..add(toolName)),
+          )
+        else
+          x,
+    ]);
+  }
+
   Future<void> remove(String id) async {
     await _set([
       for (final x in state)

@@ -9,6 +9,7 @@ class McpServerConfig {
     required this.url,
     this.keyHeader = 'Authorization',
     this.enabled = true,
+    this.disabledTools = const {},
   });
 
   final String id;
@@ -20,17 +21,22 @@ class McpServerConfig {
   final String keyHeader;
   final bool enabled;
 
+  /// Raw MCP tool names turned off by the user for this server.
+  final Set<String> disabledTools;
+
   McpServerConfig copyWith({
     String? name,
     String? url,
     String? keyHeader,
     bool? enabled,
+    Set<String>? disabledTools,
   }) => McpServerConfig(
     id: id,
     name: name ?? this.name,
     url: url ?? this.url,
     keyHeader: keyHeader ?? this.keyHeader,
     enabled: enabled ?? this.enabled,
+    disabledTools: disabledTools ?? this.disabledTools,
   );
 
   Map<String, dynamic> toJson() => {
@@ -39,6 +45,7 @@ class McpServerConfig {
     'url': url,
     'keyHeader': keyHeader,
     'enabled': enabled,
+    if (disabledTools.isNotEmpty) 'disabledTools': disabledTools.toList()..sort(),
   };
 
   factory McpServerConfig.fromJson(Map<String, dynamic> j) => McpServerConfig(
@@ -47,6 +54,10 @@ class McpServerConfig {
     url: j['url'] as String,
     keyHeader: (j['keyHeader'] as String?) ?? 'Authorization',
     enabled: (j['enabled'] as bool?) ?? true,
+    disabledTools: {
+      if (j['disabledTools'] is List)
+        for (final t in j['disabledTools'] as List) '$t',
+    },
   );
 
   static String encodeList(List<McpServerConfig> l) =>
