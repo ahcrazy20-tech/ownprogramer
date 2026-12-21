@@ -13,7 +13,8 @@ import '../../domain/screenshots.dart';
 import '../../domain/screenshots_viewer.dart';
 
 /// Downloads the screenshots artifact ZIP for [headSha] and shows an in-app
-/// visual review gallery without leaving RepoPilot.
+/// visual review gallery (with Before/After compare slider when 2+ images
+/// are available) without leaving RepoPilot.
 Future<void> showPrScreenshotsSheet({
   required BuildContext context,
   required WidgetRef ref,
@@ -51,6 +52,8 @@ class _ScreenshotsSheetState extends State<_ScreenshotsSheet> {
   String? _runUrl;
   List<({String name, Uint8List bytes})> _images = const [];
   int _selected = 0;
+  bool _compareMode = false;
+  double _split = 0.5;
 
   @override
   void initState() {
@@ -114,6 +117,47 @@ class _ScreenshotsSheetState extends State<_ScreenshotsSheet> {
     }
   }
 
+  Widget _buildCompareView() {
+    final beforeIdx = _selected == 0 ? 1 : 0;
+    final after = _images[_selected].bytes;
+    final before = _images[beforeIdx].bytes;
+    return Column(
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final w = constraints.maxWidth;
+              return Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned.fill(
+                    child: Image.memory(after, fit: BoxFit.contain),
+                  ),
+                  Positioned.fill(
+                    child: ClipRect(
+                      clipper: _LeftSplitClipper(_split),
+                      child: Image.memory(before, fit: BoxFit.contain),
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    left: (w * _split).clamp(0.0, w - 2),
+                    child: Container(width: 2, color: Colors.white),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        Slider(
+          value: _split,
+          onChanged: (v) => setState(() => _split = v),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
@@ -130,6 +174,18 @@ class _ScreenshotsSheetState extends State<_ScreenshotsSheet> {
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (_images.length >= 2)
+                    IconButton(
+                      tooltip: s.isAr ? 'مقارنة قبل / بعد' : 'Before / After',
+                      icon: Icon(
+                        Icons.compare,
+                        color: _compareMode
+                            ? Theme.of(context).colorScheme.primary
+                            : null,
+                      ),
+                      onPressed: () =>
+                          setState(() => _compareMode = !_compareMode),
+                    ),
                   if (_runUrl != null)
                     IconButton(
                       icon: const Icon(Icons.open_in_new),
@@ -161,14 +217,16 @@ class _ScreenshotsSheetState extends State<_ScreenshotsSheet> {
                   : Column(
                       children: [
                         Expanded(
-                          child: InteractiveViewer(
-                            child: Center(
-                              child: Image.memory(
-                                _images[_selected].bytes,
-                                fit: BoxFit.contain,
-                              ),
-                            ),
-                          ),
+                          child: _compareMode && _images.length >= 2
+                              ? _buildCompareView()
+                              : InteractiveViewer(
+                                  child: Center(
+                                    child: Image.memory(
+                                      _images[_selected].bytes,
+                                      fit: BoxFit.contain,
+                                    ),
+                                  ),
+                                ),
                         ),
                         Padding(
                           padding: const EdgeInsets.all(8),
@@ -219,4 +277,17 @@ class _ScreenshotsSheetState extends State<_ScreenshotsSheet> {
       ),
     );
   }
+}
+
+class _LeftSplitClipper extends CustomClipper<Rect> {
+  _LeftSplitClipper(this.fraction);
+  final double fraction;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, 0, size.width * fraction.clamp(0.0, 1.0), size.height);
+
+  @override
+  bool shouldReclip(_LeftSplitClipper oldClipper) =>
+      oldClipper.fraction != fraction;
 }
