@@ -11,6 +11,7 @@ import '../../domain/llm/key_test.dart';
 import '../../domain/model_config.dart';
 import '../common/model_picker.dart';
 import 'backup_tile.dart';
+import 'routing_order_view.dart';
 import 'routing_screen.dart';
 import 'usage_screen.dart';
 import '../common/update_flow.dart';
@@ -34,12 +35,16 @@ class SettingsScreen extends ConsumerWidget {
     final groqModels = st.models
         .where((m) => m.kind != ProviderKind.gemini && m.keyFamily == 'groq')
         .toList();
+    const known = ['openrouter', 'groq', 'zai', 'moonshot', 'nvidia'];
+    List<ModelConfig> family(String f) => st.models
+        .where((m) => m.kind != ProviderKind.gemini && m.keyFamily == f)
+        .toList();
+    final zaiModels = family('zai');
+    final moonshotModels = family('moonshot');
+    final nvidiaModels = family('nvidia');
     final otherModels = st.models
         .where(
-          (m) =>
-              m.kind != ProviderKind.gemini &&
-              m.keyFamily != 'openrouter' &&
-              m.keyFamily != 'groq',
+          (m) => m.kind != ProviderKind.gemini && !known.contains(m.keyFamily),
         )
         .toList();
     final safeDefault = st.models.any((m) => m.id == st.defaultModelId)
@@ -124,6 +129,7 @@ class SettingsScreen extends ConsumerWidget {
           const _ProviderKeysRow(title: 'NVIDIA Build', family: 'nvidia'),
           const Divider(),
           _Header(s.models),
+          const RoutingOrderCard(),
           ListTile(
             title: Text(s.defaultModel),
             trailing: DropdownButton<String>(
@@ -158,6 +164,18 @@ class SettingsScreen extends ConsumerWidget {
           if (groqModels.isNotEmpty) ...[
             const _SubHeader('Groq (Free · Fast)'),
             for (final m in groqModels) _ModelTile(model: m),
+          ],
+          if (nvidiaModels.isNotEmpty) ...[
+            const _SubHeader('NVIDIA Build (Free · ~40 rpm)'),
+            for (final m in nvidiaModels) _ModelTile(model: m),
+          ],
+          if (zaiModels.isNotEmpty) ...[
+            const _SubHeader('z.ai (needs balance)'),
+            for (final m in zaiModels) _ModelTile(model: m),
+          ],
+          if (moonshotModels.isNotEmpty) ...[
+            const _SubHeader('Moonshot (needs balance)'),
+            for (final m in moonshotModels) _ModelTile(model: m),
           ],
           if (otherModels.isNotEmpty) ...[
             const _SubHeader('Custom'),
