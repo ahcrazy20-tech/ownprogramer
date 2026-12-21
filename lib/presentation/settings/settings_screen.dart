@@ -118,6 +118,9 @@ class SettingsScreen extends ConsumerWidget {
           const _ProviderKeysRow(title: 'Google Gemini', family: 'gemini'),
           const _ProviderKeysRow(title: 'OpenRouter', family: 'openrouter'),
           const _ProviderKeysRow(title: 'Groq', family: 'groq'),
+          const _ProviderKeysRow(title: 'z.ai (GLM)', family: 'zai'),
+          const _ProviderKeysRow(title: 'Moonshot (Kimi)', family: 'moonshot'),
+          const _ProviderKeysRow(title: 'NVIDIA Build', family: 'nvidia'),
           const Divider(),
           _Header(s.models),
           ListTile(
@@ -357,11 +360,13 @@ class _ProviderKeysRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = S.of(context);
-    final ref1 = family;
-    final ref2 = '$family#2';
-    final has1 = ref.watch(_keyProvider(ref1)).value ?? false;
-    final has2 = ref.watch(_keyProvider(ref2)).value ?? false;
+    final refs = [
+      family,
+      for (var n = 2; n <= ModelConfig.maxKeySlots; n++) '$family#$n',
+    ];
+    final has = [
+      for (final r in refs) ref.watch(_keyProvider(r)).value ?? false,
+    ];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Row(
@@ -369,25 +374,19 @@ class _ProviderKeysRow extends ConsumerWidget {
           Expanded(
             child: Text(title, style: Theme.of(context).textTheme.bodyMedium),
           ),
-          ActionChip(
-            avatar: Icon(
-              has1 ? Icons.check_circle : Icons.vpn_key_outlined,
-              size: 16,
-              color: has1 ? Colors.green : null,
+          for (var i = 0; i < refs.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            ActionChip(
+              visualDensity: VisualDensity.compact,
+              avatar: Icon(
+                has[i] ? Icons.check_circle : Icons.vpn_key_outlined,
+                size: 16,
+                color: has[i] ? Colors.green : null,
+              ),
+              label: Text('${i + 1}'),
+              onPressed: () => _editSlot(context, ref, refs[i], i + 1),
             ),
-            label: Text(s.accountN(1)),
-            onPressed: () => _editSlot(context, ref, ref1, 1),
-          ),
-          const SizedBox(width: 6),
-          ActionChip(
-            avatar: Icon(
-              has2 ? Icons.check_circle : Icons.vpn_key_outlined,
-              size: 16,
-              color: has2 ? Colors.green : null,
-            ),
-            label: Text(s.accountN(2)),
-            onPressed: () => _editSlot(context, ref, ref2, 2),
-          ),
+          ],
         ],
       ),
     );

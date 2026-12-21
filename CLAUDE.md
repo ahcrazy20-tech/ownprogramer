@@ -83,3 +83,6 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - Skeptic (`agent/skeptic.dart`): after reviews approve, another model writes attack tests, the sandbox runs them, only failing ones go back to the worker. `plan_tree` keeps a task tree and replans only a failed node.
 - Parallel cloud runs (`data/github/cloud_swarm.dart`): contest (best of 3 models, tests decide) and team (lead splits by disjoint file ownership, branches merged into `ai/team-*`, one PR). They need the cloud workflow with `run-name:` and `open_pr:`; the app opens an upgrade PR when missing. The agent opens its own PR (assigned to and review-requested from the person who ran it) unless `open_pr` is false.
 - Weekly `self-improve.yml` runs `tool/self_improve.dart` (`domain/self_improve/analysis.dart`): repeated failure categories in `ai/` PRs become rules in `assets/learned_rules.json`, added to the worker prompt after a human reviews the PR. Model order is never changed automatically.
+
+## Provider keys
+- Every provider family in `ModelConfig.keyFamilies` (gemini, openrouter, groq, zai, moonshot, nvidia) has up to 4 key slots (`family`, `family#2..#4`); `KeyRotatingProvider` moves to the next key of the SAME model on 429/5xx and skips a key for 10 min (quota) / 30 s (transient) before the loop falls back to another model.

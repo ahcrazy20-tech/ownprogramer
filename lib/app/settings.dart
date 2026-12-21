@@ -132,12 +132,16 @@ final prefsProvider = Provider<SharedPreferences>(
 class SettingsNotifier extends Notifier<AppSettings> {
   late SharedPreferences _p;
 
-  static const _secondAccountSlots = ['gemini#2', 'openrouter#2', 'groq#2'];
+  static final _secondAccountSlots = [
+    for (final f in ModelConfig.keyFamilies)
+      for (var n = 2; n <= ModelConfig.maxKeySlots; n++) '$f#$n',
+  ];
 
   @override
   AppSettings build() {
     _p = ref.read(prefsProvider);
     _migrateCleanV3();
+    _migrateProvidersV1();
     var models = ModelConfig.defaults;
     final stored = _p.getString('models');
     if (stored != null) {
@@ -201,6 +205,26 @@ class SettingsNotifier extends Notifier<AppSettings> {
   /// Preserves user-added variants and edits to `custom`, resets chains and
   /// built-in presets, promotes Gemini Helium as default, and pre-registers
   /// 2nd-account key slots for automatic rotation.
+  /// One-time: append the z.ai / Moonshot / NVIDIA presets to saved chains.
+  void _migrateProvidersV1() {
+    if (_p.getBool('providers_v1') ?? false) return;
+    void add(String key, List<String> ids, String before) {
+      final cur = _p.getStringList(key);
+      if (cur == null) return;
+      final next = List<String>.of(cur);
+      for (final id in ids) {
+        if (next.contains(id)) continue;
+        final i = next.indexOf(before);
+        i < 0 ? next.add(id) : next.insert(i, id);
+      }
+      _p.setStringList(key, next);
+    }
+
+    add('worker_chain', ['zai-glm', 'moonshot-kimi', 'nvidia-kimi'], 'groq');
+    add('leader_chain', ['zai-glm', 'moonshot-kimi'], 'openrouter');
+    _p.setBool('providers_v1', true);
+  }
+
   void _migrateCleanV3() {
     if (_p.getBool('models_clean_v3') ?? false) return;
     final variants = <ModelConfig>[];
