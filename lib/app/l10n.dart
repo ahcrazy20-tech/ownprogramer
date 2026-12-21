@@ -83,15 +83,29 @@ class S {
   String get routeStandard => _t('تعديل كود', 'Code changes');
   String get routeLight => _t('أسئلة وشرح', 'Questions & explanations');
   String get routeLeader => _t('القائد (تخطيط ومراجعة)', 'Leader (plan & review)');
+  String weakApprovalQuestion(String model) => _t(
+    'كل الموديلات القوية وقفت. أشغّل الموديل الضعيف "$model"؟ ممكن يغلط في الكود.',
+    'All strong models are unavailable. Run the weak model "$model"? It may make mistakes in code.',
+  );
+  String get weakApprovalYes => _t('أيوه شغّله', 'Yes, run it');
+  String get weakApprovalNo => _t('لا، وقّف', 'No, stop');
+  String get routeWeak =>
+      _t('ضعيفة (بموافقتك بس، بعد كل القوية)', 'Weak (only with your approval, after all strong ones)');
   String get testKeys => _t('اختبر كل المفاتيح', 'Test all keys');
   String keyTestLine(String slot, String status, String detail) =>
       '$slot: $status${detail.isEmpty ? '' : '\n   $detail'}';
   String get keyWorks => _t('شغال ✅', 'works ✅');
   String get keyBad => _t('المفتاح غلط أو مرفوض ❌', 'bad key ❌');
-  String get keyNoBalance =>
-      _t('الرصيد/الحد اليومي خلصان ❌', 'no balance / daily limit ❌');
+  String get keyNoBalance => _t(
+    'الرصيد أو الحد اليومي خلصان ❌ (جرّب بكرة أو موديل تاني)',
+    'balance or daily limit used up ❌ (try tomorrow or another model)',
+  );
   String get keyRate =>
       _t('حد الدقيقة (المفتاح سليم) ⏳', 'rate limited (key is fine) ⏳');
+  String get keyUpstream => _t(
+    'المزوّد الأصلي للموديل مضغوط (مش مشكلة في مفتاحك) ⏳',
+    "the model's host is overloaded (not your key) ⏳",
+  );
   String get keyWrongModel =>
       _t('اسم الموديل غلط ❌', 'wrong model id ❌');
   String get keyError => _t('خطأ ❌', 'error ❌');

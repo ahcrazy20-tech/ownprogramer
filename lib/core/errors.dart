@@ -42,13 +42,22 @@ class LlmException extends AppException {
 
 /// 429 / quota exhausted from an AI provider.
 class QuotaException extends LlmException {
-  QuotaException(super.message, {this.retryAfter, this.daily = false})
+  QuotaException(
+    super.message, {
+    this.retryAfter,
+    this.daily = false,
+    this.upstream = false,
+  })
     : super(statusCode: 429);
   final Duration? retryAfter;
 
   /// The daily quota (or the balance) is used up: waiting a minute will not
   /// help, so the next key / model must be used. False = per-minute limit.
   final bool daily;
+
+  /// The 429 came from the model's upstream host (OpenRouter "Provider
+  /// returned error"), not from this key's own limits.
+  final bool upstream;
 }
 
 class LlmAuthException extends LlmException {

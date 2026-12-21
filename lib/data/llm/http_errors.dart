@@ -21,6 +21,10 @@ Future<Never> throwLlmError(Response<ResponseBody> res, String provider) async {
     final e = j is List ? j.first : j;
     if (e is Map && e['error'] is Map && e['error']['message'] != null) {
       msg = e['error']['message'].toString();
+      final meta = e['error']['metadata'];
+      if (meta is Map && meta['raw'] != null) {
+        msg = '$msg (${meta['raw']})';
+      }
     } else if (e is Map && e['error'] is String) {
       msg = e['error'] as String;
     }
@@ -48,6 +52,8 @@ Future<Never> throwLlmError(Response<ResponseBody> res, String provider) async {
   // 402 = out of credits (OpenRouter/DeepSeek): treat like a quota error so
   // the router switches to the next model instead of retrying.
   if (status == 429 || status == 402 || msg.toLowerCase().contains('quota')) {
+    final upstream = lower.contains('provider returned error') &&
+        !RegExp(r'per-day|per day|daily').hasMatch(lower);
     final daily = status == 402 ||
         RegExp(
           r'per day|daily|per-day|insufficient|balance|exceeded_current_quota|billing|credit|recharge|1113',
@@ -56,6 +62,7 @@ Future<Never> throwLlmError(Response<ResponseBody> res, String provider) async {
       '$provider: quota or rate limit reached. $msg',
       retryAfter: retry == null ? null : Duration(seconds: retry),
       daily: daily,
+      upstream: upstream && !daily,
     );
   }
   if (status == 401 || status == 403) {

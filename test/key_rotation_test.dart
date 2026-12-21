@@ -87,4 +87,13 @@ void main() {
     t = t.add(const Duration(seconds: 61));
     expect((await run(p)).whereType<TextChunk>().single.text, 'k1');
   });
+
+  test('an upstream error is not retried on other keys or parked', () async {
+    final k1 = FakeLlm([QuotaException('up', upstream: true)]);
+    final k2 = FakeLlm([
+      [const TextChunk('x')],
+    ]);
+    await expectLater(run(KeyRotatingProvider([k1, k2])), throwsA(isA<QuotaException>()));
+    expect(k2.calls, 0);
+  });
 }

@@ -545,10 +545,11 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
           KeyTestStatus.badKey => s.keyBad,
           KeyTestStatus.noBalance => s.keyNoBalance,
           KeyTestStatus.rateLimit => s.keyRate,
+          KeyTestStatus.upstream => s.keyUpstream,
           KeyTestStatus.wrongModel => s.keyWrongModel,
           KeyTestStatus.error => s.keyError,
         };
-        final d = r.detail.length > 120 ? r.detail.substring(0, 120) : r.detail;
+        final d = r.detail.length > 400 ? r.detail.substring(0, 400) : r.detail;
         lines.add(s.keyTestLine(name, label, r.ok ? '' : d));
       } on AppException catch (e) {
         lines.add(s.keyTestLine(name, s.keyError, e.message));

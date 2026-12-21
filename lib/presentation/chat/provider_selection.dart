@@ -2,6 +2,7 @@ import '../../app/settings.dart';
 import '../../core/errors.dart';
 import '../../data/storage/router_store.dart';
 import '../../data/storage/secure_store.dart';
+import '../../domain/llm/gated_provider.dart';
 import '../../domain/llm/llm_provider.dart';
 import '../../domain/model_config.dart';
 import '../../domain/routing/router.dart';
@@ -31,8 +32,9 @@ class ProviderSelector {
     for (final m in s.models) m.id: m.dailyLimit,
   };
 
-  /// Ordered worker model ids the app will try for [tier] (pure: also used
-  /// by the settings screen to show the real routing order).
+  /// Ordered STRONG worker model ids the app will try for [tier] (pure: also
+  /// used by the settings screen to show the real routing order). Weak,
+  /// light-only models are never in this list; see [weakOrder].
   static List<String> workerOrder(
     AppSettings s,
     Set<String> usable,
@@ -40,7 +42,7 @@ class ProviderSelector {
     RouterSnapshot router,
   ) {
     var ids = ModelRouter.order(
-      chain: s.workerChain,
+      chain: s.workerChain.where((id) => !ModelConfig.lightOnly.contains(id)).toList(),
       available: usable,
       tier: tier,
       state: router,
@@ -54,25 +56,21 @@ class ProviderSelector {
         return lim == null || lim >= 12000;
       }).toList();
       if (roomy.isNotEmpty) ids = roomy;
-      // Light-only models never run code-changing tasks unless nothing else
-      // is usable.
-      final capable =
-          ids.where((id) => !ModelConfig.lightOnly.contains(id)).toList();
-      if (capable.isNotEmpty) ids = capable;
       // Strong models (the leader chain) go first.
       final strong = s.leaderChain.where(ids.contains).toList();
       ids = [...strong, ...ids.where((id) => !strong.contains(id))];
     }
     // Big tasks read lots of code: try 1M-context models before the rest.
     if (tier == TaskTier.hard) ids = preferLongContext(ids, s.modelById);
-    // Every turn can write files (a "light" guess can be wrong), so the
-    // light-only models are never first: they only act as last fallbacks.
-    ids = [
-      ...ids.where((id) => !ModelConfig.lightOnly.contains(id)),
-      ...ids.where(ModelConfig.lightOnly.contains),
-    ];
     return ids;
   }
+
+  /// Weak (light-only) models with a key: they run only after ALL strong
+  /// models failed, and only with the user's approval.
+  static List<String> weakOrder(AppSettings s, Set<String> usable) => [
+    for (final id in s.workerChain)
+      if (ModelConfig.lightOnly.contains(id) && usable.contains(id)) id,
+  ];
 
   /// Ordered leader ids for [tier].
   static List<String> leaderOrder(
@@ -92,22 +90,25 @@ class ProviderSelector {
     AppSettings s,
     SecureStore store,
     RouterStore router,
-    TaskTier tier,
-  ) async {
+    TaskTier tier, {
+    Future<bool> Function(String label)? askWeak,
+  }) async {
     if (modelId == 'auto') {
-      final ids = workerOrder(
-        s,
-        await usable(s, store),
-        tier,
-        router,
-      );
-      if (ids.isEmpty) {
+      final ok = await usable(s, store);
+      final ids = workerOrder(s, ok, tier, router);
+      final weak = askWeak == null ? <String>[] : weakOrder(s, ok);
+      if (ids.isEmpty && weak.isEmpty) {
         throw LlmAuthException(
-          'No worker model is ready. Add a key and pick a model in Settings.',
+          'No strong worker model is ready. Add a key and pick a model in Settings.',
         );
       }
       return [
         for (final id in ids) await buildLlmProvider(s.modelById(id), store, extraKeyRefs: s.extraKeyRefs),
+        for (final id in weak)
+          GatedProvider(
+            await buildLlmProvider(s.modelById(id), store, extraKeyRefs: s.extraKeyRefs),
+            askWeak!,
+          ),
       ];
     }
     final primary = await buildLlmProvider(s.modelById(modelId), store, extraKeyRefs: s.extraKeyRefs);
@@ -123,7 +124,7 @@ class ProviderSelector {
     // After the chosen model (and fallback) keep going down the automatic
     // chain, so one failing model never ends the run while others are usable.
     try {
-      final rest = await const ProviderSelector('auto').workers(s, store, router, tier);
+      final rest = await const ProviderSelector('auto').workers(s, store, router, tier, askWeak: askWeak);
       for (final p in rest) {
         if (!providers.any((x) => x.id == p.id)) providers.add(p);
       }
