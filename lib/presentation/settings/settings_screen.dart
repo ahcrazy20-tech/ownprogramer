@@ -9,6 +9,7 @@ import '../../data/llm/limits_registry.dart';
 import '../../data/llm/model_catalog.dart';
 import '../../domain/model_config.dart';
 import '../common/model_picker.dart';
+import 'backup_tile.dart';
 import 'routing_screen.dart';
 import 'usage_screen.dart';
 import '../common/update_flow.dart';
@@ -184,6 +185,9 @@ class SettingsScreen extends ConsumerWidget {
               context,
             ).push(MaterialPageRoute<void>(builder: (_) => const McpScreen())),
           ),
+          const Divider(),
+          _Header(s.isAr ? 'النسخ الاحتياطي' : 'Backup & Restore'),
+          const BackupRestoreTiles(),
           const Divider(),
           _Header(s.usage),
           ListTile(

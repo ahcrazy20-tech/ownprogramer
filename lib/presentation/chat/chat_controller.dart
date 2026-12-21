@@ -10,6 +10,7 @@ import '../../data/docs/package_docs_service.dart';
 import '../../data/github/github_service.dart';
 import '../../app/settings.dart';
 import '../../core/errors.dart';
+import '../../data/storage/local_stores.dart';
 import '../../data/storage/router_store.dart';
 import '../../data/storage/task_stats_store.dart';
 import '../../domain/agent/agent_loop.dart';
@@ -72,6 +73,7 @@ class ChatController extends Notifier<ChatState> {
 
   final List<ChatMessage> _history = [];
   final SessionState _session = SessionState();
+  String _threadId = ChatThread.defaultId;
   String? _tree;
   String? _repoMap;
   String? _projectContext;
@@ -79,24 +81,71 @@ class ChatController extends Notifier<ChatState> {
 
   @override
   ChatState build() {
-    final saved = ref.read(chatStoreProvider).load(repo.fullName);
+    final store = ref.read(chatStoreProvider);
+    _threadId = store.activeThreadId(repo.fullName);
+    return _loadThreadState(store, _threadId);
+  }
+
+  ChatState _loadThreadState(ChatStore store, String threadId, {String? modelId}) {
+    final saved = store.load(repo.fullName, threadId: threadId);
     _history
       ..clear()
       ..addAll(_sanitize(saved));
+    _session.workingBranch = null;
+    _session.openPrNumber = null;
+    _session.taskPlan.clear();
+    _session.failedRunObservations = 0;
+    _session.readThisTurn.clear();
     _session.seedFromHistory(_history);
-    final snap = ref.read(chatStoreProvider).loadSession(repo.fullName);
+    final snap = store.loadSession(repo.fullName, threadId: threadId);
     _session.workingBranch = snap.branch;
     _session.openPrNumber = snap.pr;
+    final settings = ref.read(settingsProvider);
     return ChatState(
       messages: List.of(_history),
       branch: snap.branch,
       prNumber: snap.pr,
       interrupted: historyInterrupted(_history),
-      modelId: ref.read(settingsProvider).smartRouting
-          ? 'auto'
-          : ref.read(settingsProvider).defaultModelId,
+      modelId: modelId ??
+          (settings.smartRouting ? 'auto' : settings.defaultModelId),
       chatTokens: ref.read(usageStoreProvider).forChat(repo.fullName),
+      planItems: List.of(_session.taskPlan.items),
+      threadId: threadId,
+      threads: store.listThreads(repo.fullName),
     );
+  }
+
+  /// Switches the active chat thread for this repo.
+  Future<void> switchThread(String threadId) async {
+    if (state.running || threadId == _threadId) return;
+    final store = ref.read(chatStoreProvider);
+    await store.setActiveThread(repo.fullName, threadId);
+    _threadId = threadId;
+    state = _loadThreadState(store, threadId, modelId: state.modelId);
+  }
+
+  /// Creates a new named thread and switches to it immediately.
+  Future<void> newThread(String title) async {
+    if (state.running) return;
+    final store = ref.read(chatStoreProvider);
+    final t = await store.createThread(repo.fullName, title);
+    _threadId = t.id;
+    state = _loadThreadState(store, t.id, modelId: state.modelId);
+  }
+
+  Future<void> renameThread(String threadId, String title) async {
+    final store = ref.read(chatStoreProvider);
+    await store.renameThread(repo.fullName, threadId, title);
+    state = state.copyWith(threads: store.listThreads(repo.fullName));
+  }
+
+  Future<void> deleteThread(String threadId) async {
+    if (state.running) return;
+    final store = ref.read(chatStoreProvider);
+    await store.deleteThread(repo.fullName, threadId);
+    final active = store.activeThreadId(repo.fullName);
+    _threadId = active;
+    state = _loadThreadState(store, active, modelId: state.modelId);
   }
 
   /// Removes a trailing assistant turn whose tool calls were never answered.
@@ -129,11 +178,17 @@ class ChatController extends Notifier<ChatState> {
     _history.clear();
     _session.workingBranch = null;
     _session.openPrNumber = null;
+    _session.taskPlan.clear();
     _session.failedRunObservations = 0;
     _session.readThisTurn.clear();
-    await ref.read(chatStoreProvider).clear(repo.fullName);
+    final store = ref.read(chatStoreProvider);
+    await store.clear(repo.fullName, threadId: _threadId);
     await ref.read(usageStoreProvider).resetChat(repo.fullName);
-    state = ChatState(modelId: state.modelId);
+    state = ChatState(
+      modelId: state.modelId,
+      threadId: _threadId,
+      threads: store.listThreads(repo.fullName),
+    );
   }
 
   void stop() {
@@ -288,6 +343,7 @@ class ChatController extends Notifier<ChatState> {
     _session.riskyThisTurn = false;
     state = state.copyWith(
       messages: List.of(_history),
+      planItems: List.of(_session.taskPlan.items),
       limitReached: false,
       error: null,
       notice: null,
@@ -627,6 +683,7 @@ class ChatController extends Notifier<ChatState> {
         messages: List.of(_history),
         branch: _session.workingBranch,
         prNumber: _session.openPrNumber,
+        planItems: List.of(_session.taskPlan.items),
       );
       await _saveProgress();
     }
@@ -1197,12 +1254,14 @@ class ChatController extends Notifier<ChatState> {
   /// cut off (app closed, crash, no connection) can be resumed.
   Future<void> _saveProgress() async {
     final store = ref.read(chatStoreProvider);
-    await store.save(repo.fullName, _history);
+    await store.save(repo.fullName, _history, threadId: _threadId);
     await store.saveSession(
       repo.fullName,
       _session.workingBranch,
       _session.openPrNumber,
+      threadId: _threadId,
     );
+    state = state.copyWith(threads: store.listThreads(repo.fullName));
   }
 
   void _onEvent(AgentEvent e, RouterStore router, TaskTier tier) {
@@ -1229,6 +1288,7 @@ class ChatController extends Notifier<ChatState> {
           pending: null,
           branch: _session.workingBranch,
           prNumber: _session.openPrNumber,
+          planItems: List.of(_session.taskPlan.items),
         );
         unawaited(_saveProgress());
       case AgentToolStarted(:final call):

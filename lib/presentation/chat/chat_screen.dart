@@ -18,11 +18,14 @@ import '../../domain/routing/router.dart';
 import '../../domain/tools/tool_defs.dart';
 import '../common/code_view.dart';
 import '../common/model_picker.dart';
+import '../prs/test_apk_action.dart';
 import 'approval_card.dart';
 import 'question_card.dart';
 import 'chat_controller.dart';
+import 'live_plan_bar.dart';
 import 'supervisor_dialog.dart';
 import 'templates.dart';
+import 'thread_sheet.dart';
 import 'trace_screen.dart';
 import 'notes_screen.dart';
 
@@ -213,6 +216,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: s.isAr ? 'المحادثات' : 'Threads',
+            icon: const Icon(Icons.forum_outlined),
+            onPressed: () => showThreadsSheet(context, ref, _ref),
+          ),
           PopupMenuButton<String>(
             tooltip: s.model,
             icon: const Icon(Icons.smart_toy_outlined),
@@ -306,6 +314,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ),
       body: Column(
         children: [
+          LivePlanBar(items: st.planItems),
           Expanded(
             child: items.isEmpty
                 ? Center(
@@ -987,6 +996,19 @@ class _PrBarState extends ConsumerState<_PrBar> {
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
+            if (pr.isOpen && ci == CiState.success)
+              IconButton(
+                tooltip: s.testBuild,
+                icon: const Icon(Icons.android),
+                onPressed: (_merging || widget.busy)
+                    ? null
+                    : () => downloadAndInstallPrApk(
+                        context: context,
+                        ref: ref,
+                        repo: widget.repo,
+                        headSha: pr.headSha,
+                      ),
+              ),
             if (pr.merged)
               OutlinedButton.icon(
                 icon: const Icon(Icons.undo),

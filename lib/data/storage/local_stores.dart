@@ -28,17 +28,154 @@ class PrefsNotesStore implements NotesStore {
   }
 }
 
-/// Persists chat transcripts per repo.
+/// Metadata for a named chat thread belonging to a repository.
+class ChatThread {
+  const ChatThread({
+    required this.id,
+    required this.title,
+    this.branch,
+    this.pr,
+    required this.updatedAt,
+  });
+
+  static const defaultId = 'default';
+
+  final String id;
+  final String title;
+  final String? branch;
+  final int? pr;
+  final DateTime updatedAt;
+
+  ChatThread copyWith({
+    String? title,
+    Object? branch = _keep,
+    Object? pr = _keep,
+    DateTime? updatedAt,
+  }) => ChatThread(
+    id: id,
+    title: title ?? this.title,
+    branch: identical(branch, _keep) ? this.branch : branch as String?,
+    pr: identical(pr, _keep) ? this.pr : pr as int?,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'b': branch,
+    'p': pr,
+    'at': updatedAt.toIso8601String(),
+  };
+
+  factory ChatThread.fromJson(Map<String, dynamic> j) => ChatThread(
+    id: (j['id'] as String?) ?? defaultId,
+    title: (j['title'] as String?) ?? 'Main',
+    branch: j['b'] is String ? j['b'] as String : null,
+    pr: j['p'] is int ? j['p'] as int : null,
+    updatedAt:
+        DateTime.tryParse((j['at'] as String?) ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0),
+  );
+}
+
+const Object _keep = Object();
+
+/// Persists chat transcripts per repo (supports multiple named threads while
+/// keeping the `'default'` thread on the legacy storage keys).
 class ChatStore {
   ChatStore(this._p);
   final SharedPreferences _p;
-  static String _k(String repo) => 'chat_$repo';
-  static String _sk(String repo) => 'chat_session_$repo';
+
+  static String _k(String repo, [String threadId = ChatThread.defaultId]) =>
+      threadId == ChatThread.defaultId ? 'chat_$repo' : 'chat_${repo}__$threadId';
+  static String _sk(String repo, [String threadId = ChatThread.defaultId]) =>
+      threadId == ChatThread.defaultId
+      ? 'chat_session_$repo'
+      : 'chat_session_${repo}__$threadId';
+  static String _threadsKey(String repo) => 'chat_threads_$repo';
+  static String _activeKey(String repo) => 'chat_active_thread_$repo';
+
+  List<ChatThread> listThreads(String repo) {
+    final raw = _p.getString(_threadsKey(repo));
+    final list = <ChatThread>[];
+    if (raw != null) {
+      try {
+        for (final e in jsonDecode(raw) as List) {
+          if (e is Map) {
+            list.add(ChatThread.fromJson(Map<String, dynamic>.from(e)));
+          }
+        }
+      } catch (_) {}
+    }
+    if (!list.any((t) => t.id == ChatThread.defaultId)) {
+      final snap = loadSession(repo, threadId: ChatThread.defaultId);
+      list.insert(
+        0,
+        ChatThread(
+          id: ChatThread.defaultId,
+          title: 'Main',
+          branch: snap.branch,
+          pr: snap.pr,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    }
+    return list;
+  }
+
+  Future<void> _saveThreads(String repo, List<ChatThread> list) =>
+      _p.setString(_threadsKey(repo), jsonEncode([for (final t in list) t.toJson()]));
+
+  String activeThreadId(String repo) {
+    final id = _p.getString(_activeKey(repo)) ?? ChatThread.defaultId;
+    final list = listThreads(repo);
+    return list.any((t) => t.id == id) ? id : ChatThread.defaultId;
+  }
+
+  Future<void> setActiveThread(String repo, String threadId) =>
+      _p.setString(_activeKey(repo), threadId);
+
+  Future<ChatThread> createThread(String repo, String title) async {
+    final list = listThreads(repo);
+    final id = 't_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
+    final clean = title.trim().isEmpty ? 'Thread ${list.length + 1}' : title.trim();
+    final thread = ChatThread(id: id, title: clean, updatedAt: DateTime.now());
+    list.add(thread);
+    await _saveThreads(repo, list);
+    await setActiveThread(repo, id);
+    return thread;
+  }
+
+  Future<void> renameThread(String repo, String threadId, String title) async {
+    final clean = title.trim();
+    if (clean.isEmpty) return;
+    final list = [
+      for (final t in listThreads(repo))
+        t.id == threadId ? t.copyWith(title: clean) : t,
+    ];
+    await _saveThreads(repo, list);
+  }
+
+  Future<void> deleteThread(String repo, String threadId) async {
+    if (threadId == ChatThread.defaultId) {
+      await clear(repo, threadId: threadId);
+      return;
+    }
+    await clear(repo, threadId: threadId);
+    final list = listThreads(repo).where((t) => t.id != threadId).toList();
+    await _saveThreads(repo, list);
+    if (activeThreadId(repo) == threadId) {
+      await setActiveThread(repo, ChatThread.defaultId);
+    }
+  }
 
   /// The working branch and open PR of a chat, so a resumed task keeps
   /// committing to the same branch after the app was closed.
-  ({String? branch, int? pr}) loadSession(String repo) {
-    final s = _p.getString(_sk(repo));
+  ({String? branch, int? pr}) loadSession(
+    String repo, {
+    String threadId = ChatThread.defaultId,
+  }) {
+    final s = _p.getString(_sk(repo, threadId));
     if (s == null) return (branch: null, pr: null);
     try {
       final j = jsonDecode(s) as Map;
@@ -51,13 +188,31 @@ class ChatStore {
     }
   }
 
-  Future<void> saveSession(String repo, String? branch, int? pr) {
-    if (branch == null && pr == null) return _p.remove(_sk(repo));
-    return _p.setString(_sk(repo), jsonEncode({'b': branch, 'p': pr}));
+  Future<void> saveSession(
+    String repo,
+    String? branch,
+    int? pr, {
+    String threadId = ChatThread.defaultId,
+  }) async {
+    if (branch == null && pr == null) {
+      await _p.remove(_sk(repo, threadId));
+    } else {
+      await _p.setString(_sk(repo, threadId), jsonEncode({'b': branch, 'p': pr}));
+    }
+    final list = [
+      for (final t in listThreads(repo))
+        t.id == threadId
+            ? t.copyWith(branch: branch, pr: pr, updatedAt: DateTime.now())
+            : t,
+    ];
+    await _saveThreads(repo, list);
   }
 
-  List<ChatMessage> load(String repo) {
-    final s = _p.getString(_k(repo));
+  List<ChatMessage> load(
+    String repo, {
+    String threadId = ChatThread.defaultId,
+  }) {
+    final s = _p.getString(_k(repo, threadId));
     if (s == null) return [];
     try {
       return ChatMessage.decodeList(s);
@@ -66,7 +221,11 @@ class ChatStore {
     }
   }
 
-  Future<void> save(String repo, List<ChatMessage> messages) {
+  Future<void> save(
+    String repo,
+    List<ChatMessage> messages, {
+    String threadId = ChatThread.defaultId,
+  }) {
     final tail = messages.length > 80
         ? messages.sublist(messages.length - 80)
         : messages;
@@ -88,12 +247,15 @@ class ChatStore {
       }
       return m;
     }).toList();
-    return _p.setString(_k(repo), ChatMessage.encodeList(trimmed));
+    return _p.setString(_k(repo, threadId), ChatMessage.encodeList(trimmed));
   }
 
-  Future<void> clear(String repo) async {
-    await _p.remove(_k(repo));
-    await _p.remove(_sk(repo));
+  Future<void> clear(
+    String repo, {
+    String threadId = ChatThread.defaultId,
+  }) async {
+    await _p.remove(_k(repo, threadId));
+    await _p.remove(_sk(repo, threadId));
   }
 }
 
