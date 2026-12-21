@@ -46,18 +46,6 @@ class AgentUsageEvent extends AgentEvent {
   final String providerId;
 }
 
-/// Emitted when Zero-Waste Token Engine silently compresses old context.
-class AgentAutoCompressed extends AgentEvent {
-  const AgentAutoCompressed({
-    required this.beforeTokens,
-    required this.afterTokens,
-    required this.savedTokens,
-  });
-  final int beforeTokens;
-  final int afterTokens;
-  final int savedTokens;
-}
-
 class AgentProviderSwitched extends AgentEvent {
   const AgentProviderSwitched(
     this.from,
@@ -211,13 +199,6 @@ class AgentLoop {
             ..clear()
             ..addAll(compressed.messages);
           onAutoCompressed?.call(compressed.savedTokens);
-          onEvent(
-            AgentAutoCompressed(
-              beforeTokens: compressed.beforeTokens,
-              afterTokens: compressed.afterTokens,
-              savedTokens: compressed.savedTokens,
-            ),
-          );
         }
       }
 
