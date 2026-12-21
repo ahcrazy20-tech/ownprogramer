@@ -453,7 +453,28 @@ class ChatController extends Notifier<ChatState> {
     await _runTurn();
   }
 
+  bool _forceStrong = false;
+  bool _restartStrong = false;
+
+  /// A light (read-only) turn that tries to change something is stopped, the
+  /// user is asked, and on "yes" the turn restarts on the strong tier with
+  /// leader and test-first on.
   Future<void> _runTurn() async {
+    _forceStrong = false;
+    _restartStrong = false;
+    await _runTurnOnce();
+    if (_restartStrong) {
+      _restartStrong = false;
+      _forceStrong = true;
+      try {
+        await _runTurnOnce();
+      } finally {
+        _forceStrong = false;
+      }
+    }
+  }
+
+  Future<void> _runTurnOnce() async {
     _cancelled = false;
     _weakApproved.clear();
     state = state.copyWith(
@@ -471,13 +492,20 @@ class ChatController extends Notifier<ChatState> {
       (m) => m.role == ChatRole.user && !m.hidden,
       orElse: () => ChatMessage.user(''),
     );
-    final tier = TaskClassifier.classifyInContext(
+    final classified = TaskClassifier.classifyInContext(
       lastUser.text,
       [
         for (final m in _history)
           if (m.role == ChatRole.user && !m.hidden) m.text,
       ],
     );
+    final tier = _forceStrong && classified == TaskTier.light
+        ? TaskTier.standard
+        : classified;
+    // A light turn is read-only: the executor refuses every mutating tool.
+    _session.writeLocked = tier == TaskTier.light;
+    _session.writeAttempted = false;
+    final turnStart = _history.length;
     String? usedWorkerId;
     var ok = false;
     try {
@@ -713,6 +741,10 @@ class ChatController extends Notifier<ChatState> {
               if (!_session.taskTree.isEmpty) 'TASK TREE (plan_tree):\n${_session.taskTree.render()}',
             ].where((e) => e.isNotEmpty).join('\n\n'),
             facts: [
+              if (_session.writeLocked)
+                'READ-ONLY TURN: answer the user\'s question using read tools only. '
+                    'Do NOT continue any earlier unfinished task and do not change files, '
+                    'branches or PRs. If the user wants changes, say so in one sentence.',
               if (_session.misplacedWorkflows.isNotEmpty)
                 'Workflow file(s) outside .github/workflows/ (GitHub never runs them): ${_session.misplacedWorkflows.join(', ')}',
               if (_session.baselineBroken != null)
@@ -723,7 +755,7 @@ class ChatController extends Notifier<ChatState> {
         },
         approve: _requestApproval,
         onEvent: (e) => _onEvent(e, router, tier),
-        isCancelled: () => _cancelled,
+        isCancelled: () => _cancelled || _session.writeAttempted,
         overBudget: () {
           final b = ref.read(settingsProvider).tokenBudget;
           return b > 0 &&
@@ -731,6 +763,22 @@ class ChatController extends Notifier<ChatState> {
         },
       );
       usedWorkerId = loop.lastProviderId;
+      if (_session.writeAttempted && !_cancelled) {
+        // Nothing was written. Drop the partial turn, then ask the user.
+        _history.removeRange(turnStart, _history.length);
+        state = state.copyWith(messages: List.of(_history));
+        final sl = S(ref.read(settingsProvider).languageCode);
+        final yes = sl.writeModeYes;
+        final answer = await _askUser(sl.writeModeQuestion, [yes, sl.writeModeNo]);
+        _session.writeAttempted = false;
+        _session.writeLocked = false;
+        if (answer == yes) {
+          _restartStrong = true;
+        } else {
+          _note(sl.writeModeDeclined);
+        }
+        return;
+      }
       ok = true;
       String? bigDiffReason;
       if (_session.commitsThisTurn > 0) {
@@ -781,6 +829,7 @@ class ChatController extends Notifier<ChatState> {
         error: ChatError(ChatErrorKind.other, 'Unexpected error: $e'),
       );
     } finally {
+      _session.writeLocked = false;
       if (ok && usedWorkerId != null) {
         unawaited(router.recordResult(usedWorkerId, tier, success: true));
       }

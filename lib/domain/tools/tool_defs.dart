@@ -56,6 +56,22 @@ class ToolNames {
 
   static const writes = {createOrUpdateFiles, editFile, deleteFile};
 
+  /// Everything that changes the repo or GitHub state. A read-only (light)
+  /// turn cannot call any of these.
+  static const mutating = {
+    createOrUpdateFiles,
+    editFile,
+    deleteFile,
+    createBranch,
+    openPullRequest,
+    revertLastCommit,
+    closePullRequest,
+    runWorkflow,
+    addScreenshotWorkflow,
+    addChecksWorkflow,
+    addSandboxWorkflow,
+  };
+
   /// Tools the read-only explorer sub-agent may use.
   static const readOnly = {
     listFiles,
