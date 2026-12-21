@@ -269,6 +269,19 @@ class _ArenaTabState extends ConsumerState<_ArenaTab> {
     }
   }
 
+  Future<void> _launchContest() async {
+    final task = _taskC.text.trim();
+    if (task.isEmpty || _launching) return;
+    final ctrl = ref.read(chatControllerProvider(widget.repo.ref).notifier);
+    setState(() => _launching = true);
+    try {
+      await ctrl.newThread('Contest · ${task.substring(0, task.length.clamp(0, 18))}');
+      await ctrl.runContest(task);
+    } finally {
+      if (mounted) setState(() => _launching = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
@@ -311,6 +324,12 @@ class _ArenaTabState extends ConsumerState<_ArenaTab> {
           icon: const Icon(Icons.compare_arrows),
           label: Text(s.isAr ? 'إطلاق حلّين بالتوازي' : 'Launch 2 Approaches'),
           onPressed: _launching ? null : _launchTwo,
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.emoji_events_outlined),
+          label: Text(s.contestButton),
+          onPressed: _launching ? null : _launchContest,
         ),
         const Divider(height: 28),
         Text(

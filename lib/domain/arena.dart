@@ -10,6 +10,7 @@ class ArenaCandidate {
     this.leaderApproved,
     this.linesChanged = 0,
     this.filesChanged = 0,
+    this.built,
   });
 
   final String label;
@@ -19,6 +20,10 @@ class ArenaCandidate {
   final bool? leaderApproved;
   final int linesChanged;
   final int filesChanged;
+
+  /// The agent ran the project's build + tests itself and they passed (true),
+  /// failed (false) or never ran (null).
+  final bool? built;
 }
 
 class ArenaScored {
@@ -55,6 +60,15 @@ class ArenaScorer {
       case CiState.failure:
         score -= 40;
         tags.add('CI ❌');
+    }
+
+    // The candidate's own build + test run: tests decide between solutions.
+    if (c.built == true) {
+      score += 60;
+      tags.add('Tests ✅');
+    } else if (c.built == false) {
+      score -= 40;
+      tags.add('Tests ❌');
     }
 
     if (c.leaderApproved == true) {

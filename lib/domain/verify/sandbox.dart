@@ -24,7 +24,7 @@ abstract class WorkflowRunner {
   });
 }
 
-enum SandboxMode { test, script, analyze, simulate }
+enum SandboxMode { test, script, analyze, simulate, attack }
 
 /// The sandbox: a workflow that runs one small thing on a real checkout in
 /// seconds-to-minutes (a test, a script, the analyzer, an edit preview)
@@ -91,7 +91,7 @@ class SandboxWorkflow {
     };
     return _template
         .replaceFirst('@@SETUP@@', setup)
-        .replaceFirst('@@TEST@@', test)
+        .replaceAll('@@TEST@@', test)
         .replaceFirst('@@ANALYZE@@', analyze);
   }
 
@@ -102,7 +102,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: test | script | analyze | simulate
+        description: test | script | analyze | simulate | attack
         required: true
       code_ref:
         description: Branch or sha to check out (default = the dispatched ref)
@@ -129,7 +129,7 @@ on:
         required: false
         default: bash
       payload:
-        description: base64 of the script (script) or the JSON edits (simulate)
+        description: base64 of the script (script), the JSON edits (simulate) or the JSON test file (attack)
         required: false
         default: ''
 permissions:
@@ -181,6 +181,17 @@ jobs:
                 node) timeout 300 node /tmp/rp/script 2>&1 ;;
                 *) timeout 300 bash /tmp/rp/script 2>&1 ;;
               esac
+              echo "REPOPILOT_EXIT=$?"
+              ;;
+            attack)
+              mkdir -p /tmp/rp && echo "$PAYLOAD" | base64 -d > /tmp/rp/attack.json
+              python3 - <<'PY'
+          import json, os
+          a = json.load(open('/tmp/rp/attack.json'))
+          os.makedirs(os.path.dirname(a['path']) or '.', exist_ok=True)
+          open(a['path'], 'w', encoding='utf-8').write(a['content'])
+          PY
+              timeout 900 bash -c '@@TEST@@' 2>&1
               echo "REPOPILOT_EXIT=$?"
               ;;
             simulate)

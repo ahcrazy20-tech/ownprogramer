@@ -40,6 +40,7 @@ class ToolNames {
   static const explore = 'explore';
   static const addScreenshotWorkflow = 'add_screenshot_workflow';
   static const updatePlan = 'update_plan';
+  static const planTree = 'plan_tree';
   static const askUser = 'ask_user';
   static const revertLastCommit = 'revert_last_commit';
   static const auditRepo = 'audit_repo';
@@ -453,6 +454,26 @@ final List<ToolSpec> workerTools = [
     'the unit tests (not just a build) and prints the reports in the log (read them with '
     'get_run_logs). Works for Flutter and Gradle Android projects. Needs the user\'s approval.',
     _obj({}),
+  ),
+  ToolSpec(
+    ToolNames.planTree,
+    'Plan a BIG task as a tree of small tasks, each with a concrete success condition. '
+    'action "set": whole tree [{title, done_when, children?}] (max 30 nodes, 3 levels). '
+    'action "mark": id + status todo|doing|done|failed (+ note = why it failed). '
+    'action "replan": when a node failed, give id + new children for ONLY that node; finished '
+    'nodes stay done, so you never restart the whole task. The tree is repeated in every request. '
+    'Use it instead of update_plan for tasks with 5+ steps.',
+    _obj(
+      {
+        'action': {'type': 'string', 'enum': ['set', 'mark', 'replan']},
+        'nodes': {'type': 'array', 'description': 'action set', 'items': _obj({'title': _str('Task'), 'done_when': _str('Success condition'), 'children': {'type': 'array', 'items': {'type': 'object'}}}, ['title'])},
+        'id': _str('action mark/replan: node id such as 2.1'),
+        'status': {'type': 'string', 'enum': ['todo', 'doing', 'done', 'failed']},
+        'note': _str('action mark: failure reason or evidence'),
+        'children': {'type': 'array', 'description': 'action replan', 'items': {'type': 'object'}},
+      },
+      ['action'],
+    ),
   ),
   ToolSpec(
     ToolNames.addSandboxWorkflow,

@@ -45,10 +45,18 @@ class CloudAgentService {
       await gh.readFileOrNull(repo, CloudAgent.workflowPath, maxChars: 100) !=
       null;
 
+  /// The installed workflow can run several agents at once (run-name per branch).
+  Future<bool> supportsParallel(RepoRef repo) async {
+    final f = await gh.readFileOrNull(repo, CloudAgent.workflowPath, maxChars: 4000);
+    return f != null && f.text.contains(CloudAgent.parallelMarker);
+  }
+
   /// Opens a PR adding the workflow + script. Returns it, or null when
-  /// already installed.
-  Future<PullRequestInfo?> install(RepoRef repo) async {
-    if (await isInstalled(repo)) return null;
+  /// already installed (and up to date when [upgrade] is set).
+  Future<PullRequestInfo?> install(RepoRef repo, {bool upgrade = false}) async {
+    if (await isInstalled(repo) && !(upgrade && !await supportsParallel(repo))) {
+      return null;
+    }
     var branch = 'ai/install-repopilot-agent';
     var i = 2;
     while (await gh.branchExists(repo, branch)) {
@@ -121,6 +129,7 @@ class CloudAgentService {
     String fallbackModels = '',
     void Function(String status)? onStatus,
     bool Function()? isCancelled,
+    bool parallel = false,
     Duration poll = const Duration(seconds: 15),
     Duration timeout = const Duration(minutes: 58),
   }) async {
@@ -157,7 +166,8 @@ class CloudAgentService {
           final at = r.createdAt;
           if (r.name.contains('RepoPilot cloud agent') &&
               at != null &&
-              at.isAfter(started)) {
+              at.isAfter(started) &&
+              (!parallel || r.title.contains(branch))) {
             run = r;
             break;
           }
