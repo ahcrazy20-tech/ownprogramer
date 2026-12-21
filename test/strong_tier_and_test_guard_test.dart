@@ -31,10 +31,10 @@ void main() {
   test('d', () { expect(4, 4); });
 }
 ''';
-    test('isTestPath', () {
-      expect(isTestPath('app/src/test/java/x/CooldownManagerTest.java'), isTrue);
-      expect(isTestPath('test/foo_test.dart'), isTrue);
-      expect(isTestPath('lib/foo.dart'), isFalse);
+    test('looksLikeTestFile', () {
+      expect(looksLikeTestFile('app/src/test/java/x/CooldownManagerTest.java'), isTrue);
+      expect(looksLikeTestFile('test/foo_test.dart'), isTrue);
+      expect(looksLikeTestFile('lib/foo.dart'), isFalse);
     });
 
     test('blocks editing an unread test file', () {

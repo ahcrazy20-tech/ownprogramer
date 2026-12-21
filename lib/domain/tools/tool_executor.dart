@@ -1482,7 +1482,7 @@ class ToolExecutor {
       }
       final o = c.oldText;
       final n = c.newText;
-      if (o != null && isTestPath(c.path) && (n == null || testCount(n) < testCount(o))) {
+      if (o != null && looksLikeTestFile(c.path) && (n == null || testCount(n) < testCount(o))) {
         state.testsShrunk = true;
       }
     }

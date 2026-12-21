@@ -612,7 +612,7 @@ final _testPathRe = RegExp(
 );
 
 /// True for files that look like automated tests.
-bool isTestPath(String path) => _testPathRe.hasMatch(path);
+bool looksLikeTestFile(String path) => _testPathRe.hasMatch(path);
 
 final _testMarkerRe = RegExp(
   r'(@Test\b|\btest\s*\(|\btestWidgets\s*\(|\bit\s*\(|\bdef\s+test_|\bfun\s+`?test|\bvoid\s+test\w*\s*\(|\bfunc\s+test\w*\s*\()',
@@ -631,7 +631,7 @@ String? testFileProblem({
   required bool wasRead,
   required bool allowRemoval,
 }) {
-  if (oldText == null || !isTestPath(path) || oldText == newText) return null;
+  if (oldText == null || !looksLikeTestFile(path) || oldText == newText) return null;
   if (newText == null) {
     return allowRemoval
         ? null
