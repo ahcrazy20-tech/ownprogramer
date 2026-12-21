@@ -8,6 +8,7 @@ import '../../app/mcp_servers.dart';
 import '../../app/providers.dart';
 import '../../data/docs/package_docs_service.dart';
 import '../../data/github/github_service.dart';
+import '../../data/github/workflow_runner.dart';
 import '../../app/settings.dart';
 import '../../core/errors.dart';
 import '../../data/storage/local_stores.dart';
@@ -601,6 +602,7 @@ class ChatController extends Notifier<ChatState> {
         mcpCall: (c) => mcp.call(c, _askUser),
         explore: (q, paths) =>
             _explore(gh, workers, router, tier, small, q, paths),
+        sandbox: ActionsWorkflowRunner(gh, repo),
       );
       final langName = settings.languageCode == 'ar'
           ? 'Arabic (Egyptian dialect is fine)'

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import '../../core/errors.dart';
@@ -14,6 +15,9 @@ import '../entities.dart';
 import '../platform_scope.dart';
 import '../repomap/code_nav.dart';
 import '../screenshots.dart';
+import '../verify/repro_evidence.dart';
+import '../verify/sandbox.dart';
+import '../verify/test_report.dart';
 import '../test_first.dart';
 import '../repomap/repo_map.dart';
 import '../security/dep_scan.dart';
@@ -117,6 +121,9 @@ class SessionState {
   /// Verification line for the PR body / final report, set by the build gate.
   String verification = '';
 
+  /// Latest verify_fix result (test failed before, passes after).
+  ReproEvidence? repro;
+
   /// Set when the default branch already fails CI (text: what fails). A
   /// failing branch with the same failure is not blamed on the change.
   String? baselineBroken;
@@ -182,8 +189,12 @@ class ToolExecutor {
     this.askUser,
     this.explore,
     this.mcpCall,
+    this.sandbox,
     this.readOnly = false,
   });
+
+  /// Runs Actions workflows and returns their logs (sandbox, verify_fix, crash probe).
+  final WorkflowRunner? sandbox;
 
   /// Runs a read-only investigation in a fresh context and returns its
   /// findings (see the `explore` tool).
@@ -337,6 +348,16 @@ class ToolExecutor {
           return await _closePr(call.args, approve);
         case ToolNames.addChecksWorkflow:
           return await _addChecksWorkflow(approve);
+        case ToolNames.addSandboxWorkflow:
+          return await _addSandboxWorkflow(approve);
+        case ToolNames.runSandbox:
+          return await _runSandbox(call.args);
+        case ToolNames.simulateEdit:
+          return await _simulateEdit(call.args);
+        case ToolNames.verifyFix:
+          return await _verifyFix(call.args);
+        case ToolNames.probeAppCrash:
+          return await _probeAppCrash();
         default:
           final mcp = mcpCall;
           if (mcp != null && call.name.startsWith('mcp__')) return await mcp(call);
@@ -541,6 +562,239 @@ class ToolExecutor {
         {'path': ChecksWorkflow.path, 'content': ChecksWorkflow.yamlFor(kind)},
       ],
     }, approve);
+  }
+
+  // ---------------------------------------------------------------- sandbox
+
+  Future<ToolResult> _addSandboxWorkflow(ApprovalHandler approve) async {
+    final branch = _checkedBranch();
+    final root = await github.listDirectory(repo, '', ref: branch);
+    final kind = SandboxWorkflow.kindFor(root.map((e) => e.name));
+    if (kind == null) {
+      return const ToolResult(
+        'No Flutter, Gradle, Node or Python project found in the repo root, so no sandbox workflow was added.',
+        isError: true,
+      );
+    }
+    return _writeFiles({
+      'commit_message': 'Add RepoPilot sandbox workflow',
+      'files': [
+        {'path': SandboxWorkflow.path, 'content': SandboxWorkflow.yamlFor(kind)},
+      ],
+    }, approve);
+  }
+
+  /// The runner, or an error result when the sandbox cannot be used here.
+  Future<(WorkflowRunner?, ToolResult?)> _sandboxReady(String ref) async {
+    final r = sandbox;
+    if (r == null) {
+      return (null, const ToolResult('The sandbox is not available in this session.', isError: true));
+    }
+    final f = await github.readFileOrNull(repo, SandboxWorkflow.path, ref: ref, maxChars: 50);
+    if (f == null) {
+      return (
+        null,
+        const ToolResult(
+          'The sandbox workflow is not on this branch yet. Call add_sandbox_workflow (needs approval), then retry.',
+          isError: true,
+        ),
+      );
+    }
+    return (r, null);
+  }
+
+  Future<ToolResult> _runSandbox(Map<String, dynamic> a) async {
+    final ref = _ref;
+    final (runner, err) = await _sandboxReady(ref);
+    if (err != null) return err;
+    final mode = switch (a['mode']) {
+      'test' => SandboxMode.test,
+      'analyze' => SandboxMode.analyze,
+      'script' => SandboxMode.script,
+      _ => throw _BadArgs('"mode" must be test, analyze or script.'),
+    };
+    final selector = (a['selector'] as String?)?.trim() ?? '';
+    final name = (a['name_filter'] as String?)?.trim() ?? '';
+    if (selector.isNotEmpty && !isSafeSelector(selector)) {
+      throw _BadArgs('"selector" may only contain letters, digits and ./-_:#.');
+    }
+    if (name.isNotEmpty && (name.contains('"') || name.contains(r'$') || name.contains('`') || name.length > 120)) {
+      throw _BadArgs('"name_filter" must be plain text.');
+    }
+    var script = '';
+    if (mode == SandboxMode.script) {
+      script = _reqStr(a, 'script');
+      if (script.length > 20000) throw _BadArgs('"script" is over 20000 characters.');
+    }
+    if (mode == SandboxMode.test && selector.isEmpty) {
+      throw _BadArgs('mode "test" needs a "selector" (test file).');
+    }
+    final lang = {'bash', 'dart', 'python', 'node'}.contains(a['lang']) ? a['lang'] as String : 'bash';
+    final o = await runner!.run(
+      SandboxWorkflow.fileName,
+      ref,
+      SandboxWorkflow.inputs(
+        mode: mode,
+        selector: selector,
+        nameFilter: name,
+        lang: lang,
+        payload: script,
+      ),
+      nameContains: SandboxWorkflow.runName,
+    );
+    state.log('run_sandbox ${mode.name}: ${o.conclusion}');
+    if (o.conclusion == 'timed_out') {
+      return const ToolResult('The sandbox run did not finish in time. Try a smaller experiment.', isError: true);
+    }
+    final code = exitCodeOf(o.log);
+    final report = mode == SandboxMode.test ? parseTestOutput(o.log, exitCode: code) : null;
+    final head = report == null ? '' : 'Tests: ${report.summary()}\n';
+    return ToolResult(
+      'Sandbox ${mode.name} finished (${o.conclusion}, exit ${code ?? '?'}).\n$head${tailOf(o.log, maxChars: 5000)}',
+      isError: o.conclusion != 'success' && code == null,
+    );
+  }
+
+  Future<ToolResult> _simulateEdit(Map<String, dynamic> a) async {
+    final raw = a['edits'];
+    if (raw is! List || raw.isEmpty || raw.length > 10) {
+      throw _BadArgs('"edits" must be a list of 1 to 10 edits.');
+    }
+    final edits = <Map<String, String>>[];
+    for (final e in raw) {
+      if (e is! Map) throw _BadArgs('each edit needs path, old_text, new_text.');
+      final path = normalizePath('${e['path'] ?? ''}');
+      final oldT = e['old_text'];
+      final newT = e['new_text'];
+      if (path.isEmpty || path.contains('..') || oldT is! String || oldT.isEmpty || newT is! String) {
+        throw _BadArgs('each edit needs a repo path, a non-empty old_text and new_text.');
+      }
+      edits.add({'path': path, 'old_text': oldT, 'new_text': newT});
+    }
+    final ref = _ref;
+    final (runner, err) = await _sandboxReady(ref);
+    if (err != null) return err;
+    final o = await runner!.run(
+      SandboxWorkflow.fileName,
+      ref,
+      SandboxWorkflow.inputs(mode: SandboxMode.simulate, payload: jsonEncode(edits)),
+      nameContains: SandboxWorkflow.runName,
+    );
+    state.log('simulate_edit: ${edits.length} edits -> ${o.conclusion}');
+    if (o.conclusion == 'timed_out') {
+      return const ToolResult('The sandbox run did not finish in time.', isError: true);
+    }
+    final failed = RegExp(r'REPOPILOT_EDIT_FAILED (.*)').firstMatch(o.log);
+    if (failed != null) {
+      return ToolResult(
+        'The edit could not be applied: ${failed.group(1)}. Re-read the file and give an old_text that occurs exactly once.',
+        isError: true,
+      );
+    }
+    final before = logSection(o.log, 'baseline');
+    final after = logSection(o.log, 'after');
+    if (before == null || after == null) {
+      return ToolResult('The sandbox gave no analysis.\n${tailOf(o.log, maxChars: 3000)}', isError: true);
+    }
+    final fresh = newDiagnostics(before, after);
+    if (fresh.isEmpty) {
+      return const ToolResult(
+        'The analyzer reports NO new errors or warnings with these edits applied. Nothing else calls the changed code in a way that breaks. Commit the edits.',
+      );
+    }
+    final shown = fresh.take(40).join('\n');
+    return ToolResult(
+      'These edits would introduce ${fresh.length} NEW diagnostics (each is a place you must also change):\n$shown'
+      '${fresh.length > 40 ? '\n… and ${fresh.length - 40} more' : ''}',
+    );
+  }
+
+  Future<ToolResult> _verifyFix(Map<String, dynamic> a) async {
+    final branch = _checkedBranch();
+    final test = normalizePath(_reqStr(a, 'test_path'));
+    if (!isSafeSelector(test) || test.contains('..')) {
+      throw _BadArgs('"test_path" must be a plain repo path.');
+    }
+    final name = (a['test_name'] as String?)?.trim() ?? '';
+    if (name.contains('"') || name.contains(r'$') || name.contains('`') || name.length > 120) {
+      throw _BadArgs('"test_name" must be plain text.');
+    }
+    final (runner, err) = await _sandboxReady(branch);
+    if (err != null) return err;
+    final exists = await github.readFileOrNull(repo, test, ref: branch, maxChars: 50);
+    if (exists == null) {
+      return ToolResult(
+        '`$test` is not on branch $branch. Commit the test first, then call verify_fix.',
+        isError: true,
+      );
+    }
+    Map<String, dynamic> inputs({String codeRef = '', bool overlay = false}) => SandboxWorkflow.inputs(
+          mode: SandboxMode.test,
+          codeRef: codeRef,
+          overlayRef: overlay ? branch : '',
+          overlayPaths: overlay ? [test] : const [],
+          selector: test,
+          nameFilter: name,
+        );
+    final runs = await Future.wait([
+      runner!.run(SandboxWorkflow.fileName, branch, inputs(codeRef: repo.defaultBranch, overlay: true),
+          nameContains: SandboxWorkflow.runName),
+      runner.run(SandboxWorkflow.fileName, branch, inputs(), nameContains: SandboxWorkflow.runName),
+    ]);
+    if (runs.any((r) => r.conclusion == 'timed_out')) {
+      return const ToolResult('verify_fix timed out in the sandbox. Try again.', isError: true);
+    }
+    final ev = ReproEvidence(
+      testPath: test,
+      before: parseTestOutput(runs[0].log, exitCode: exitCodeOf(runs[0].log)),
+      after: parseTestOutput(runs[1].log, exitCode: exitCodeOf(runs[1].log)),
+    );
+    state.repro = ev;
+    state.log('verify_fix: ${ev.verdict.name} ($test)');
+    return ToolResult(ev.advice(), isError: ev.verdict != ReproVerdict.proven);
+  }
+
+  Future<ToolResult> _probeAppCrash() async {
+    final branch = _checkedBranch();
+    final runner = sandbox;
+    if (runner == null) {
+      return const ToolResult('The emulator probe is not available in this session.', isError: true);
+    }
+    final f = await github.readFileOrNull(repo, ScreenshotWorkflow.path, ref: branch, maxChars: 4000);
+    if (f == null || !f.text.contains(ScreenshotWorkflow.crawlMarker)) {
+      return const ToolResult(
+        'The emulator workflow with the crash crawl is not on this branch. Call add_screenshot_workflow (it replaces an old copy), then retry.',
+        isError: true,
+      );
+    }
+    final o = await runner.run(
+      'repopilot-screenshots.yml',
+      branch,
+      const {},
+      nameContains: 'RepoPilot screenshots',
+      timeout: const Duration(minutes: 30),
+    );
+    state.log('probe_app_crash: ${o.conclusion}');
+    if (o.conclusion == 'timed_out') {
+      return const ToolResult('The emulator run did not finish in time.', isError: true);
+    }
+    final crash = logSection(o.log, 'crash')?.trim() ?? '';
+    final hasCrash = crash.isNotEmpty && !crash.contains('REPOPILOT_NO_CRASH');
+    if (!hasCrash) {
+      if (o.conclusion != 'success') {
+        return ToolResult(
+          'The emulator run ended with "${o.conclusion}" before the crawl (probably the build failed). Read it with get_run_logs; run: ${o.url}',
+          isError: true,
+        );
+      }
+      return const ToolResult('No crash: the app launched and survived the random-tap crawl.');
+    }
+    final d = digestCrash(crash);
+    return ToolResult(
+      d == null
+          ? 'The app CRASHED. Log:\n${tailOf(crash, maxChars: 3000)}'
+          : 'The app CRASHED during the crawl.\n${d.render()}\nFix the root cause, commit, then call probe_app_crash again until it is clean.',
+    );
   }
 
   Future<ToolResult> _auditRepo() async {
@@ -1517,9 +1771,11 @@ class ToolExecutor {
         : '\n\n**Files changed:** ${state.committedPaths.map((p) => '`$p`').join(', ')}'
             '${claimed.isEmpty ? '' : '\n\n⚠️ The description above mentions files that are not part of this PR: ${claimed.join(', ')}.'}';
     final withFiles = '$body$changedList';
+    final repro = state.repro;
+    final withRepro = repro == null ? withFiles : '$withFiles\n\n**Fix evidence:** ${repro.prLine()}';
     final verified = state.verification.isEmpty
-        ? withFiles
-        : '$withFiles\n\n**Verification:** ${state.verification}';
+        ? withRepro
+        : '$withRepro\n\n**Verification:** ${state.verification}';
     final fullBody = state.attachTrace && state.trace.isNotEmpty
         ? '$verified\n\n<details><summary>RepoPilot run trace</summary>\n\n```\n'
             '${Supervisor.renderTrace(state.trace, maxChars: 5000)}\n```\n\n</details>'

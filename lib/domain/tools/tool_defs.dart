@@ -47,6 +47,11 @@ class ToolNames {
   static const listOpenPrs = 'list_open_prs';
   static const closePullRequest = 'close_pull_request';
   static const addChecksWorkflow = 'add_checks_workflow';
+  static const addSandboxWorkflow = 'add_sandbox_workflow';
+  static const runSandbox = 'run_sandbox';
+  static const simulateEdit = 'simulate_edit';
+  static const verifyFix = 'verify_fix';
+  static const probeAppCrash = 'probe_app_crash';
 
   static const writes = {createOrUpdateFiles, editFile, deleteFile};
 
@@ -447,6 +452,74 @@ final List<ToolSpec> workerTools = [
     'Add a CI workflow to the working branch that runs static analysis / Android lint and '
     'the unit tests (not just a build) and prints the reports in the log (read them with '
     'get_run_logs). Works for Flutter and Gradle Android projects. Needs the user\'s approval.',
+    _obj({}),
+  ),
+  ToolSpec(
+    ToolNames.addSandboxWorkflow,
+    'Add the sandbox workflow (.github/workflows/repopilot-sandbox.yml) to the working branch. '
+    'It is needed once before run_sandbox, simulate_edit and verify_fix. Needs the user\'s approval.',
+    _obj({}),
+  ),
+  ToolSpec(
+    ToolNames.runSandbox,
+    'Run ONE small experiment on a real checkout in GitHub Actions in about a minute, without '
+    'committing anything: a single test file/class (mode "test"), the static analyzer / compiler '
+    '(mode "analyze"), or a short script to check an idea before you write the fix (mode "script", '
+    'lang bash|dart|python|node). Returns the output tail and the exit code. Use it to confirm a '
+    'hypothesis instead of guessing. Needs the sandbox workflow on the branch (add_sandbox_workflow).',
+    _obj(
+      {
+        'mode': {'type': 'string', 'enum': ['test', 'analyze', 'script']},
+        'selector': _str('mode test: test file or class, e.g. test/foo_test.dart'),
+        'name_filter': _str('mode test: only tests whose name contains this'),
+        'script': _str('mode script: the script text'),
+        'lang': {'type': 'string', 'enum': ['bash', 'dart', 'python', 'node']},
+      },
+      ['mode'],
+    ),
+  ),
+  ToolSpec(
+    ToolNames.simulateEdit,
+    'Preview what an edit would break BEFORE committing it: the sandbox applies your edits to a '
+    'checkout, runs the real analyzer/compiler (types and call sites, not text search) before and '
+    'after, and returns only the NEW errors, so you see every caller you must update. Same '
+    'old_text/new_text rules as edit_file. Rename, signature change and delete are the main uses.',
+    _obj(
+      {
+        'edits': {
+          'type': 'array',
+          'description': 'Up to 10 edits',
+          'items': _obj(
+            {
+              'path': _str('File path'),
+              'old_text': _str('Exact text, occurring once'),
+              'new_text': _str('Replacement'),
+            },
+            ['path', 'old_text', 'new_text'],
+          ),
+        },
+      },
+      ['edits'],
+    ),
+  ),
+  ToolSpec(
+    ToolNames.verifyFix,
+    'Prove a bug fix: runs the SAME test on the old code (default branch + your test file) and on '
+    'your branch, and reports whether it failed before and passes after. Call it after committing '
+    'the test and the fix, before open_pull_request. The result goes into the PR description.',
+    _obj(
+      {
+        'test_path': _str('Test file that reproduces the bug (already committed on the branch)'),
+        'test_name': _str('Optional: only tests whose name contains this'),
+      },
+      ['test_path'],
+    ),
+  ),
+  ToolSpec(
+    ToolNames.probeAppCrash,
+    'Android only: build the branch, boot an emulator, launch the app and press screens with random '
+    'taps for a few minutes; returns the crash stack digest (or "no crash"). Needs the screenshot '
+    'workflow (add_screenshot_workflow). Repeat after each fix until the crash is gone.',
     _obj({}),
   ),
   ToolSpec(

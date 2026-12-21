@@ -5,6 +5,10 @@ class ScreenshotWorkflow {
   static const path = '.github/workflows/repopilot-screenshots.yml';
   static const artifactName = 'repopilot-screenshots';
 
+  /// Present in workflows that also crawl the app with random taps and print
+  /// the crash log between REPOPILOT_BEGIN:crash / REPOPILOT_END:crash.
+  static const crawlMarker = 'repopilot-crawl-v1';
+
   /// Which template fits the repo, from its root file names (null = not an
   /// Android-buildable project we know).
   static String? kindFor(Iterable<String> rootNames) {
@@ -41,6 +45,7 @@ class ScreenshotWorkflow {
   }
 
   static const _template = r'''name: RepoPilot screenshots
+# repopilot-crawl-v1
 # Boots an Android emulator, opens the app and uploads screenshots.
 on:
   pull_request:
@@ -88,6 +93,13 @@ jobs:
             sleep 10
             adb exec-out screencap -p > shots/2-after-10s.png
             adb logcat -d -s AndroidRuntime:E > shots/crash-log.txt || true
+            adb logcat -c || true
+            adb shell monkey -p "$APP" -s 7 --throttle 250 --pct-syskeys 0 --pct-appswitch 0 --ignore-timeouts 600 > shots/monkey.txt 2>&1 || true
+            adb exec-out screencap -p > shots/3-after-crawl.png
+            adb logcat -d -b crash,main -s AndroidRuntime:E ActivityManager:E flutter:E > shots/crawl-crash.txt || true
+            echo REPOPILOT_BEGIN:crash
+            if grep -q "FATAL EXCEPTION\|Unhandled Exception\|ANR in" shots/crawl-crash.txt shots/crash-log.txt; then tail -n 80 shots/crawl-crash.txt; tail -n 60 shots/crash-log.txt; else echo REPOPILOT_NO_CRASH; fi
+            echo REPOPILOT_END:crash
       - uses: actions/upload-artifact@v4
         if: always()
         with:
