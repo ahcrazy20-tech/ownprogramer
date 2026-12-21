@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import '../../data/storage/local_stores.dart';
 import '../../domain/agent/approval.dart';
+import '../../domain/agent/task_plan.dart';
 import '../../domain/chat.dart';
 
 class PendingApproval {
@@ -44,6 +46,9 @@ class ChatState {
     this.queue = const [],
     this.claudeAsked = const {},
     this.interrupted = false,
+    this.planItems = const [],
+    this.threadId = ChatThread.defaultId,
+    this.threads = const [],
   });
   final List<ChatMessage> messages;
   final String streaming;
@@ -73,6 +78,15 @@ class ChatState {
   /// connection): the user can resume it from where it stopped.
   final bool interrupted;
 
+  /// Live checklist maintained by the agent's `update_plan` tool.
+  final List<PlanItem> planItems;
+
+  /// Active thread id for multi-thread chats per repository.
+  final String threadId;
+
+  /// All saved threads for this repository.
+  final List<ChatThread> threads;
+
   ChatState copyWith({
     List<ChatMessage>? messages,
     String? streaming,
@@ -90,6 +104,9 @@ class ChatState {
     List<String>? queue,
     Set<int>? claudeAsked,
     bool? interrupted,
+    List<PlanItem>? planItems,
+    String? threadId,
+    List<ChatThread>? threads,
   }) => ChatState(
     messages: messages ?? this.messages,
     streaming: streaming ?? this.streaming,
@@ -113,6 +130,9 @@ class ChatState {
     queue: queue ?? this.queue,
     claudeAsked: claudeAsked ?? this.claudeAsked,
     interrupted: interrupted ?? this.interrupted,
+    planItems: planItems ?? this.planItems,
+    threadId: threadId ?? this.threadId,
+    threads: threads ?? this.threads,
   );
 }
 
