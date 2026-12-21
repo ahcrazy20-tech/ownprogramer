@@ -514,7 +514,7 @@ class _PrDetailScreenState extends ConsumerState<PrDetailScreen> {
                                   );
                                   return;
                                 }
-                                if (!mounted) return;
+                                if (!context.mounted) return;
                                 await showReviewCommentsSheet(
                                   context: context,
                                   prNumber: pr.number,
