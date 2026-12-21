@@ -132,16 +132,18 @@ final prefsProvider = Provider<SharedPreferences>(
 class SettingsNotifier extends Notifier<AppSettings> {
   late SharedPreferences _p;
 
+  static const _secondAccountSlots = ['gemini#2', 'openrouter#2', 'groq#2'];
+
   @override
   AppSettings build() {
     _p = ref.read(prefsProvider);
-    _migrateModels();
+    _migrateCleanV3();
     var models = ModelConfig.defaults;
     final stored = _p.getString('models');
     if (stored != null) {
       try {
         models = ModelConfig.decodeList(stored);
-        // Presets added in later versions (e.g. Mistral) appear automatically.
+        // Presets added in later versions appear automatically.
         for (final d in ModelConfig.defaults) {
           if (!models.any((m) => m.id == d.id)) {
             final at = models.indexWhere((m) => m.id == 'custom');
@@ -150,8 +152,20 @@ class SettingsNotifier extends Notifier<AppSettings> {
         }
       } catch (_) {}
     }
-    _migrateChains();
-    final fb = _p.getString('fallback_model');
+    var defaultId = _p.getString('default_model') ?? 'gemini-helium';
+    if (!models.any((m) => m.id == defaultId)) {
+      defaultId = models.any((m) => m.id == 'gemini-helium')
+          ? 'gemini-helium'
+          : models.first.id;
+    }
+    final rawFb = _p.getString('fallback_model');
+    final fb = (rawFb == null || rawFb.isEmpty || !models.any((m) => m.id == rawFb))
+        ? null
+        : rawFb;
+    final extraKeys = <String>{
+      ...(_p.getStringList('extra_key_refs') ?? const []),
+      ..._secondAccountSlots,
+    }.toList();
     return AppSettings(
       languageCode: _p.getString('lang') ?? 'ar',
       themeMode: ThemeMode.values.firstWhere(
@@ -159,8 +173,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
         orElse: () => ThemeMode.dark,
       ),
       models: models,
-      defaultModelId: _p.getString('default_model') ?? 'gemini',
-      fallbackModelId: (fb == null || fb.isEmpty) ? null : fb,
+      defaultModelId: defaultId,
+      fallbackModelId: fb,
       tokenBudget: _p.getInt('token_budget') ?? 0,
       notificationsEnabled: _p.getBool('notifications') ?? true,
       smartRouting: _p.getBool('smart_routing') ?? false,
@@ -179,60 +193,78 @@ class SettingsNotifier extends Notifier<AppSettings> {
           ? null
           : _p.getString('debug_reviewer'),
       maxDebugRounds: _p.getInt('max_debug_rounds') ?? 1,
-      extraKeyRefs: _p.getStringList('extra_key_refs') ?? const [],
+      extraKeyRefs: extraKeys,
     );
   }
 
-  /// One-time: saved leader presets move to the leader's own key slot.
-  void _migrateModels() {
-    if (_p.getBool('leader_key_v1') ?? false) return;
+  /// One-time clean reset to the late-2026 verified free lineup.
+  /// Preserves user-added variants and edits to `custom`, resets chains and
+  /// built-in presets, promotes Gemini Helium as default, and pre-registers
+  /// 2nd-account key slots for automatic rotation.
+  void _migrateCleanV3() {
+    if (_p.getBool('models_clean_v3') ?? false) return;
+    final variants = <ModelConfig>[];
+    ModelConfig? custom;
     final stored = _p.getString('models');
     if (stored != null) {
       try {
-        final list = ModelConfig.decodeList(stored)
-            .map(
-              (m) => m.id.startsWith('lead-') && m.keyRef == 'openrouter'
-                  ? m.copyWith(keyRef: ModelConfig.leaderKeyRef)
-                  : m,
-            )
-            .toList();
-        _p.setString('models', ModelConfig.encodeList(list));
+        for (final m in ModelConfig.decodeList(stored)) {
+          if (m.isVariant) {
+            variants.add(m);
+          } else if (m.id == 'custom') {
+            custom = m;
+          }
+        }
       } catch (_) {}
     }
-    _p.setBool('leader_key_v1', true);
+    final clean = <ModelConfig>[
+      ...ModelConfig.defaults.where((m) => m.id != 'custom'),
+      ...variants,
+      custom ?? ModelConfig.defaults.firstWhere((m) => m.id == 'custom'),
+    ];
+    _p.setString('models', ModelConfig.encodeList(clean));
+    _p.setStringList('leader_chain', ModelConfig.defaultLeaderChain);
+    _p.setStringList('worker_chain', ModelConfig.defaultWorkerChain);
+
+    final curDefault = _p.getString('default_model');
+    if (curDefault == null ||
+        curDefault.isEmpty ||
+        curDefault == 'gemini' ||
+        !clean.any((m) => m.id == curDefault)) {
+      _p.setString('default_model', 'gemini-helium');
+    }
+    final curFb = _p.getString('fallback_model');
+    if (curFb != null &&
+        curFb.isNotEmpty &&
+        !clean.any((m) => m.id == curFb)) {
+      _p.remove('fallback_model');
+    }
+    final extraKeys = <String>{
+      ...(_p.getStringList('extra_key_refs') ?? const []),
+      ..._secondAccountSlots,
+    }.toList();
+    _p.setStringList('extra_key_refs', extraKeys);
+    _p.setBool('models_clean_v3', true);
   }
 
-  /// One-time: put the stronger models added in this version at the front of
-  /// chains the user already saved (new installs get them from the defaults).
-  void _migrateChains() {
-    if (_p.getBool('chains_v2') ?? false) return;
-    List<String> merge(String key, List<String> add) {
-      final old = _p.getStringList(key);
-      if (old == null) return add;
-      return [...add, ...old.where((id) => !add.contains(id))];
-    }
-
-    if (_p.getStringList('leader_chain') != null) {
-      _p.setStringList(
-        'leader_chain',
-        merge('leader_chain', ['lead-glm', 'lead-nemotron-ultra']),
-      );
-    }
-    if (_p.getStringList('worker_chain') != null) {
-      _p.setStringList('worker_chain', merge('worker_chain', ['deepseek', 'gemini-hydrogen']));
-    }
-    _p.setBool('chains_v2', true);
-    if (!(_p.getBool('chains_helium') ?? false)) {
-      final w = _p.getStringList('worker_chain');
-      if (w != null && !w.contains('gemini-helium')) {
-        final at = w.indexOf('gemini-hydrogen');
-        _p.setStringList(
-          'worker_chain',
-          [...w]..insert(at < 0 ? 0 : at, 'gemini-helium'),
-        );
-      }
-      _p.setBool('chains_helium', true);
-    }
+  /// Resets all model presets, leader/worker chains, and default selection
+  /// back to the clean recommended free-tier configuration.
+  void resetModelsToDefaults() {
+    final models = List<ModelConfig>.of(ModelConfig.defaults);
+    final leaderChain = List<String>.of(ModelConfig.defaultLeaderChain);
+    final workerChain = List<String>.of(ModelConfig.defaultWorkerChain);
+    _p.setString('models', ModelConfig.encodeList(models));
+    _p.setStringList('leader_chain', leaderChain);
+    _p.setStringList('worker_chain', workerChain);
+    _p.setString('default_model', 'gemini-helium');
+    _p.remove('fallback_model');
+    state = state.copyWith(
+      models: models,
+      leaderChain: leaderChain,
+      workerChain: workerChain,
+      defaultModelId: 'gemini-helium',
+      fallbackModelId: null,
+    );
   }
 
   void setLanguage(String code) {

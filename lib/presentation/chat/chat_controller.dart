@@ -700,6 +700,16 @@ class ChatController extends Notifier<ChatState> {
       await svc.uploadKey(repo, key);
       final tree = await gh.getTree(repo);
       final cmd = CloudAgent.buildCommandFor(tree.map((e) => e.path));
+      final targetBase = CloudAgent.baseUrlFor(model);
+      final fallbacks = <String>{
+        for (final fid in settings.workerChain)
+          if (settings.models.any((m) => m.id == fid))
+            for (final m in [settings.modelById(fid)])
+              if (CloudAgent.baseUrlFor(m) == targetBase &&
+                  m.model.isNotEmpty &&
+                  m.model != model.model)
+                CloudAgent.modelFor(m),
+      }.join(',');
       final slug = task
           .toLowerCase()
           .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
@@ -714,8 +724,9 @@ class ChatController extends Notifier<ChatState> {
         task: task.trim(),
         branch: branch,
         model: CloudAgent.modelFor(model),
-        baseUrl: CloudAgent.baseUrlFor(model),
+        baseUrl: targetBase,
         buildCmd: cmd,
+        fallbackModels: fallbacks,
         isCancelled: () => _cancelled,
         onStatus: (st) {
           if (st != last) {
@@ -1215,6 +1226,7 @@ class ChatController extends Notifier<ChatState> {
           messages: List.of(_history),
           streaming: '',
           currentTool: null,
+          pending: null,
           branch: _session.workingBranch,
           prNumber: _session.openPrNumber,
         );

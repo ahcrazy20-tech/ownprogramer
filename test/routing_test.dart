@@ -183,12 +183,14 @@ void main() {
     expect(store.usedToday('m'), 0);
   });
 
-  test('default leader order is strongest-first free OpenRouter models', () {
+  test('default leader order starts with GLM 5.3 and uses free models', () {
     expect(ModelConfig.defaultLeaderChain.first, 'lead-glm');
-    for (final id in ModelConfig.defaultLeaderChain) {
-      final m = ModelConfig.defaults.firstWhere((x) => x.id == id);
+    for (final m in ModelConfig.leaderPresets) {
       expect(m.model, endsWith(':free'));
       expect(m.baseUrl, contains('openrouter.ai'));
+    }
+    for (final id in ModelConfig.defaultLeaderChain) {
+      expect(ModelConfig.defaults.any((x) => x.id == id), isTrue, reason: id);
     }
   });
 

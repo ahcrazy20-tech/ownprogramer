@@ -23,10 +23,14 @@ void main() {
     }
   });
 
-  test('GitHub Models is a default OpenAI-compatible provider', () {
-    final m = ModelConfig.defaults.firstWhere((m) => m.id == 'github-models');
-    expect(m.baseUrl, 'https://models.github.ai/inference');
-    expect(knownRequestLimit(m), 8000);
+  test('Retired GitHub Models removed; Groq free preset has 8000 token limit', () {
+    expect(
+      ModelConfig.defaults.any((m) => m.id == 'github-models'),
+      isFalse,
+    );
+    final groq = ModelConfig.defaults.firstWhere((m) => m.id == 'groq');
+    expect(groq.baseUrl, 'https://api.groq.com/openai/v1');
+    expect(knownRequestLimit(groq), 8000);
   });
 }
 

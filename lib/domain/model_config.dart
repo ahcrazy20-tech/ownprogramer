@@ -72,38 +72,19 @@ class ModelConfig {
       .map((e) => ModelConfig.fromJson(Map<String, dynamic>.from(e as Map)))
       .toList();
 
-  /// Separate OpenRouter key slot for the leader (planning/review) so its
-  /// daily quota is independent from the worker's. Falls back to the main
-  /// `openrouter` key until a second key is saved.
+  /// Kept for backwards compatibility with older saved settings.
   static const leaderKeyRef = 'openrouter#leader';
 
-  /// Strongest free OpenRouter models first (verified listed as free on
-  /// openrouter.ai on 2026-12-13). They need an OpenRouter key.
+  /// Strongest verified free OpenRouter `:free` models for planning & review.
+  /// Shares the `openrouter` key family so Account 1 + Account 2 rotate
+  /// automatically across all OpenRouter models.
   static const leaderPresets = <ModelConfig>[
     ModelConfig(
       id: 'lead-glm',
       label: 'Leader: GLM 5.3',
       kind: ProviderKind.openai,
       model: 'z-ai/glm-5.3:free',
-      keyRef: leaderKeyRef,
-      baseUrl: 'https://openrouter.ai/api/v1',
-      dailyLimit: 50,
-    ),
-    ModelConfig(
-      id: 'lead-intellect',
-      label: 'Leader: INTELLECT-4',
-      kind: ProviderKind.openai,
-      model: 'prime-intellect/intellect-4:free',
-      keyRef: leaderKeyRef,
-      baseUrl: 'https://openrouter.ai/api/v1',
-      dailyLimit: 50,
-    ),
-    ModelConfig(
-      id: 'lead-muse',
-      label: 'Leader: Meta Muse Ember 1.1',
-      kind: ProviderKind.openai,
-      model: 'meta/muse-ember-1.1:free',
-      keyRef: leaderKeyRef,
+      keyRef: 'openrouter',
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -112,16 +93,16 @@ class ModelConfig {
       label: 'Leader: Nemotron 3 Ultra',
       kind: ProviderKind.openai,
       model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
-      keyRef: leaderKeyRef,
+      keyRef: 'openrouter',
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
     ModelConfig(
-      id: 'lead-nemotron-super',
-      label: 'Leader: Nemotron 3.5 Super',
+      id: 'lead-nemotron-lightning',
+      label: 'Leader: Nemotron 3.5 Lightning',
       kind: ProviderKind.openai,
-      model: 'nvidia/nemotron-3.5-super-vl:free',
-      keyRef: leaderKeyRef,
+      model: 'nvidia/nemotron-3.5-lightning:free',
+      keyRef: 'openrouter',
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
@@ -130,78 +111,44 @@ class ModelConfig {
       label: 'Leader: Recursive Flint 1.1',
       kind: ProviderKind.openai,
       model: 'recursive/flint-v1.1:free',
-      keyRef: leaderKeyRef,
-      baseUrl: 'https://openrouter.ai/api/v1',
-      dailyLimit: 50,
-    ),
-    ModelConfig(
-      id: 'lead-gemma',
-      label: 'Leader: Gemma 4 31B',
-      kind: ProviderKind.openai,
-      model: 'google/gemma-4-31b-it:free',
-      keyRef: leaderKeyRef,
-      baseUrl: 'https://openrouter.ai/api/v1',
-      dailyLimit: 50,
-    ),
-  ];
-
-  /// Default leader order, strongest first.
-  static const defaultLeaderChain = [
-    'lead-glm',
-    'lead-nemotron-ultra',
-    'lead-muse',
-    'lead-intellect',
-    'lead-nemotron-super',
-    'lead-flint',
-    'lead-gemma',
-  ];
-
-  /// Default worker order: reliable free models with strong tool calling first.
-  static const defaultWorkerChain = [
-    'deepseek',
-    'gemini-helium',
-    'gemini-hydrogen',
-    'gemini-lite',
-    'groq-kimi',
-    'groq-llama',
-    'openrouter',
-    'mistral',
-    'nvidia',
-    'gemini',
-  ];
-
-  static const defaults = <ModelConfig>[
-    ModelConfig(
-      id: 'gemini',
-      label: 'Gemini Flash',
-      kind: ProviderKind.gemini,
-      model: 'gemini-flash-latest',
-      keyRef: 'gemini',
-    ),
-    ModelConfig(
-      id: 'grok',
-      label: 'xAI Grok',
-      kind: ProviderKind.openai,
-      model: 'grok-4-fast',
-      keyRef: 'xai',
-      baseUrl: 'https://api.x.ai/v1',
-    ),
-    ModelConfig(
-      id: 'openrouter',
-      label: 'OpenRouter Free',
-      kind: ProviderKind.openai,
-      model: 'openrouter/free',
       keyRef: 'openrouter',
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
+  ];
+
+  /// Default leader order, strongest free planners first.
+  static const defaultLeaderChain = [
+    'lead-glm',
+    'lead-nemotron-ultra',
+    'gemini-helium',
+    'lead-nemotron-lightning',
+    'lead-flint',
+    'openrouter',
+  ];
+
+  /// Default worker order: Gemini Helium primary, then Gemini free fallbacks,
+  /// OpenRouter auto-free router, and Groq high-speed models.
+  static const defaultWorkerChain = [
+    'gemini-helium',
+    'gemini-hydrogen',
+    'gemini',
+    'gemini-lite',
+    'openrouter',
+    'groq',
+    'groq-llama',
+  ];
+
+  /// Clean late-2026 free-tier lineup (12 models across 3 free providers + Custom).
+  /// `defaults.first` MUST remain a Gemini preset (used by catalog tests).
+  static const defaults = <ModelConfig>[
+    // --- Google Gemini (Free, 1M context) ---
     ModelConfig(
-      id: 'mistral',
-      label: 'Mistral',
-      kind: ProviderKind.openai,
-      model: 'mistral-large-latest',
-      keyRef: 'mistral',
-      baseUrl: 'https://api.mistral.ai/v1',
+      id: 'gemini-helium',
+      label: 'Gemini Helium',
+      kind: ProviderKind.gemini,
+      model: 'gemini-helium',
+      keyRef: 'gemini',
     ),
     ModelConfig(
       id: 'gemini-hydrogen',
@@ -211,10 +158,10 @@ class ModelConfig {
       keyRef: 'gemini',
     ),
     ModelConfig(
-      id: 'gemini-helium',
-      label: 'Gemini 4 Helium',
+      id: 'gemini',
+      label: 'Gemini Flash',
       kind: ProviderKind.gemini,
-      model: 'gemini-helium',
+      model: 'gemini-flash-latest',
       keyRef: 'gemini',
     ),
     ModelConfig(
@@ -225,6 +172,18 @@ class ModelConfig {
       keyRef: 'gemini',
       dailyLimit: 500,
     ),
+    // --- OpenRouter (Free :free tier) ---
+    ...leaderPresets,
+    ModelConfig(
+      id: 'openrouter',
+      label: 'OpenRouter Free (Auto)',
+      kind: ProviderKind.openai,
+      model: 'openrouter/free',
+      keyRef: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      dailyLimit: 50,
+    ),
+    // --- Groq (Free, ultra-fast fallback) ---
     ModelConfig(
       id: 'groq',
       label: 'Groq (GPT-OSS 120B)',
@@ -232,16 +191,7 @@ class ModelConfig {
       model: 'openai/gpt-oss-120b',
       keyRef: 'groq',
       baseUrl: 'https://api.groq.com/openai/v1',
-      dailyLimit: 1000,
-    ),
-    ModelConfig(
-      id: 'groq-kimi',
-      label: 'Groq (Kimi K2)',
-      kind: ProviderKind.openai,
-      model: 'moonshotai/kimi-k2-instruct-0905',
-      keyRef: 'groq',
-      baseUrl: 'https://api.groq.com/openai/v1',
-      dailyLimit: 1000,
+      dailyLimit: 100,
     ),
     ModelConfig(
       id: 'groq-llama',
@@ -252,44 +202,7 @@ class ModelConfig {
       baseUrl: 'https://api.groq.com/openai/v1',
       dailyLimit: 1000,
     ),
-    // Cheap paid worker with no tight daily cap (1M context). The model id
-    // can be changed in Settings if DeepSeek renames it. Note: requests go to
-    // DeepSeek's servers, so avoid it for sensitive code.
-    ModelConfig(
-      id: 'deepseek',
-      label: 'DeepSeek V4 Flash',
-      kind: ProviderKind.openai,
-      model: 'deepseek-v4-flash',
-      keyRef: 'deepseek',
-      baseUrl: 'https://api.deepseek.com/v1',
-    ),
-    ModelConfig(
-      id: 'nvidia',
-      label: 'NVIDIA Build',
-      kind: ProviderKind.openai,
-      model: '',
-      keyRef: 'nvidia',
-      baseUrl: 'https://integrate.api.nvidia.com/v1',
-    ),
-    ModelConfig(
-      id: 'sambanova',
-      label: 'SambaNova',
-      kind: ProviderKind.openai,
-      model: 'gpt-oss-120b',
-      keyRef: 'sambanova',
-      baseUrl: 'https://api.sambanova.ai/v1',
-      dailyLimit: 20,
-    ),
-    ModelConfig(
-      id: 'github-models',
-      label: 'GitHub Models (Retired)',
-      kind: ProviderKind.openai,
-      model: 'openai/gpt-4.1',
-      keyRef: 'github-models',
-      baseUrl: 'https://models.github.ai/inference',
-      dailyLimit: 50,
-    ),
-    ...leaderPresets,
+    // --- Custom OpenAI-compatible ---
     ModelConfig(
       id: 'custom',
       label: 'Custom (OpenAI-compatible)',
@@ -302,26 +215,18 @@ class ModelConfig {
 }
 
 /// Per-request token limits we know of for free tiers (null = unknown).
-/// Groq's on-demand tier allows 8000 tokens per request/minute for most models.
+/// Groq's free tier allows 8000 tokens per request/minute for most models.
 int? knownRequestLimit(ModelConfig m) =>
-    m.baseUrl.contains('api.groq.com') || m.baseUrl.contains('models.github.ai')
-    ? 8000
-    : null;
+    m.baseUrl.contains('api.groq.com') ? 8000 : null;
 
 /// Context window (tokens) we know of for a model, or null if unknown.
 /// Used to send big tasks to long-context models first.
 int? knownContextWindow(ModelConfig m) {
   final id = m.model.toLowerCase();
   if (m.kind == ProviderKind.gemini) return 1000000;
-  if (m.baseUrl.contains('api.deepseek.com')) return 1000000;
   if (m.baseUrl.contains('openrouter.ai')) {
-    if (id.contains('glm-5') ||
-        id.contains('nemotron-3') ||
-        id.contains('intellect-4') ||
-        id.contains('muse-ember')) {
-      return 1000000;
-    }
-    if (id.contains('flint') || id.contains('gemma-4')) return 262000;
+    if (id.contains('glm-5') || id.contains('nemotron-3')) return 1000000;
+    if (id.contains('flint')) return 262000;
     if (id == 'openrouter/free') return 200000;
   }
   if (m.baseUrl.contains('api.groq.com')) return 128000;

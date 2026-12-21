@@ -14,6 +14,7 @@ import '../../domain/chat.dart';
 import '../../domain/chat_export.dart';
 import '../../domain/cloud/scheduled_task.dart';
 import '../../domain/entities.dart';
+import '../../domain/routing/router.dart';
 import '../../domain/tools/tool_defs.dart';
 import '../common/code_view.dart';
 import '../common/model_picker.dart';
@@ -38,11 +39,33 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _speech = SpeechToText();
   bool _speechReady = false;
   bool _listening = false;
+  bool _suggestCloud = false;
+  bool _cloudDismissed = false;
 
   RepoRef get _ref => widget.repo.ref;
 
   @override
+  void initState() {
+    super.initState();
+    _input.addListener(_onInputChanged);
+  }
+
+  void _onInputChanged() {
+    final text = _input.text;
+    final suggest = TaskClassifier.shouldSuggestCloud(text);
+    if (text.trim().isEmpty && (_cloudDismissed || _suggestCloud)) {
+      setState(() {
+        _cloudDismissed = false;
+        _suggestCloud = false;
+      });
+    } else if (suggest != _suggestCloud) {
+      setState(() => _suggestCloud = suggest);
+    }
+  }
+
+  @override
   void dispose() {
+    _input.removeListener(_onInputChanged);
     _input.dispose();
     _scroll.dispose();
     _speech.cancel();
@@ -68,7 +91,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (t.trim().isEmpty && _images.isEmpty) return;
     final imgs = List<String>.of(_images);
     _input.clear();
-    setState(_images.clear);
+    setState(() {
+      _images.clear();
+      _suggestCloud = false;
+      _cloudDismissed = false;
+    });
     ref.read(chatControllerProvider(_ref).notifier).send(t, images: imgs);
   }
 
@@ -641,6 +668,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     ChatController ctrl,
     S s,
   ) {
+    final scheme = Theme.of(context).colorScheme;
     return SafeArea(
       top: false,
       child: Padding(
@@ -648,6 +676,57 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_suggestCloud && !_cloudDismissed && !st.running)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Material(
+                  color: scheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.cloud_outlined,
+                          size: 18,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.suggestCloud,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: scheme.onSecondaryContainer),
+                          ),
+                        ),
+                        FilledButton.tonal(
+                          onPressed: () {
+                            final text = _input.text.trim();
+                            if (text.isEmpty) return;
+                            _input.clear();
+                            setState(() {
+                              _suggestCloud = false;
+                              _cloudDismissed = false;
+                            });
+                            ctrl.runInCloud(text);
+                          },
+                          child: Text(s.runInCloudShort),
+                        ),
+                        IconButton(
+                          iconSize: 18,
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.close),
+                          onPressed: () =>
+                              setState(() => _cloudDismissed = true),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             if (st.queue.isNotEmpty)
               Align(
                 alignment: AlignmentDirectional.centerStart,

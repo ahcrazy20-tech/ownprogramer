@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/l10n.dart';
 import '../../app/providers.dart';
+import '../../core/errors.dart';
 import '../../domain/entities.dart';
 import '../common/update_flow.dart';
 import '../settings/settings_screen.dart';
@@ -33,6 +34,102 @@ class _RepoPickerScreenState extends ConsumerState<RepoPickerScreen> {
         .then((_) => setState(() {}));
   }
 
+  Future<void> _createRepo() async {
+    final s = S.of(context);
+    final gh = ref.read(githubProvider);
+    if (gh == null) return;
+    final nameC = TextEditingController();
+    final descC = TextEditingController();
+    var isPrivate = true;
+    var busy = false;
+    String? err;
+
+    final created = await showDialog<RepoInfo>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, setD) => AlertDialog(
+          title: Text(s.newRepo),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameC,
+                autofocus: true,
+                decoration: InputDecoration(labelText: s.repoName),
+              ),
+              TextField(
+                controller: descC,
+                decoration: InputDecoration(labelText: s.repoDesc),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(s.privateRepo),
+                value: isPrivate,
+                onChanged: busy ? null : (v) => setD(() => isPrivate = v),
+              ),
+              if (err != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    err!,
+                    style: TextStyle(color: Theme.of(d).colorScheme.error),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(d),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final name = nameC.text.trim();
+                      if (name.isEmpty) return;
+                      setD(() {
+                        busy = true;
+                        err = null;
+                      });
+                      try {
+                        final repo = await gh.createRepository(
+                          name: name,
+                          description: descC.text.trim(),
+                          isPrivate: isPrivate,
+                        );
+                        if (d.mounted) Navigator.pop(d, repo);
+                      } on AppException catch (e) {
+                        setD(() {
+                          busy = false;
+                          err = e.message;
+                        });
+                      } catch (e) {
+                        setD(() {
+                          busy = false;
+                          err = '$e';
+                        });
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(s.create),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameC.dispose();
+    descC.dispose();
+    if (created == null || !mounted) return;
+    ref.invalidate(reposProvider);
+    _open(created);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S.of(context);
@@ -42,6 +139,11 @@ class _RepoPickerScreenState extends ConsumerState<RepoPickerScreen> {
       appBar: AppBar(
         title: Text(s.chooseRepo),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.add),
+            tooltip: s.newRepo,
+            onPressed: _createRepo,
+          ),
           IconButton(
             icon: const Icon(Icons.settings),
             tooltip: s.settings,
