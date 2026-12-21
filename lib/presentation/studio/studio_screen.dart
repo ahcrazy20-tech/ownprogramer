@@ -10,6 +10,7 @@ import '../../domain/app_factory.dart';
 import '../../domain/arena.dart';
 import '../../domain/backlog_autopilot.dart';
 import '../../domain/entities.dart';
+import '../../domain/issue_task.dart';
 import '../../domain/routing/adaptive_router.dart';
 import '../../domain/routing/router.dart';
 import '../chat/chat_controller.dart';

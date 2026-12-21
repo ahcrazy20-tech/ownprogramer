@@ -20,7 +20,6 @@ Future<void> showPrScreenshotsSheet({
   required RepoRef repo,
   required String headSha,
 }) async {
-  final s = S.of(context);
   final token = ref.read(authProvider).value;
   final gh = ref.read(githubProvider);
   if (token == null || gh == null) return;
@@ -30,8 +29,6 @@ Future<void> showPrScreenshotsSheet({
     isScrollControlled: true,
     builder: (_) => _ScreenshotsSheet(repo: repo, headSha: headSha, token: token),
   );
-  // Suppress unused import warning on `s` if refactored later.
-  assert(s.isAr || !s.isAr);
 }
 
 class _ScreenshotsSheet extends StatefulWidget {
