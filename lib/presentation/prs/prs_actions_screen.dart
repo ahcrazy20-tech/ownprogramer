@@ -5,9 +5,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/l10n.dart';
 import '../../app/providers.dart';
 import '../../core/errors.dart';
+import '../../domain/conflict_resolver.dart';
 import '../../domain/entities.dart';
 import '../../domain/issue_task.dart';
 import '../common/code_view.dart';
+import 'test_apk_action.dart';
 
 final prsProvider = FutureProvider.autoDispose
     .family<List<PullRequestInfo>, RepoRef>(
@@ -173,6 +175,12 @@ class _PrList extends ConsumerWidget {
                                     _red,
                                     icon: Icons.close,
                                   ),
+                            if (pr.isOpen && pr.mergeable == false)
+                              StatusBadge(
+                                s.isAr ? 'تعارض' : 'Conflict',
+                                _red,
+                                icon: Icons.warning_amber_rounded,
+                              ),
                             if (pr.isOpen)
                               _CiBadge(repo: repo.ref, sha: pr.headSha),
                             Text(
@@ -385,6 +393,12 @@ class _PrDetailScreenState extends ConsumerState<PrDetailScreen> {
                       : pr.isOpen
                       ? StatusBadge(s.stateOpen, _green, icon: Icons.call_split)
                       : StatusBadge(s.stateClosed, _red, icon: Icons.close),
+                  if (pr.isOpen && pr.mergeable == false)
+                    StatusBadge(
+                      s.isAr ? 'تعارضات دمج' : 'Merge Conflicts',
+                      _red,
+                      icon: Icons.warning_amber_rounded,
+                    ),
                   if (pr.isOpen) _CiBadge(repo: widget.repo, sha: pr.headSha),
                   Text(
                     '${pr.headRef} → ${pr.baseRef}',
@@ -418,6 +432,31 @@ class _PrDetailScreenState extends ConsumerState<PrDetailScreen> {
                               }
                             },
                     ),
+                  if (pr.isOpen &&
+                      pr.mergeable == false &&
+                      widget.onAskAi != null)
+                    FilledButton.tonalIcon(
+                      icon: const Icon(Icons.auto_fix_high),
+                      label: Text(
+                        s.isAr
+                            ? 'حل التعارض بالذكاء'
+                            : 'Resolve Conflicts with AI',
+                      ),
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              Navigator.of(context).pop();
+                              widget.onAskAi!(
+                                ConflictResolver.buildPrPrompt(
+                                  prNumber: pr.number,
+                                  headRef: pr.headRef,
+                                  baseRef: pr.baseRef,
+                                  files: [for (final f in files) f.path],
+                                  arabic: s.isAr,
+                                ),
+                              );
+                            },
+                    ),
                   if (pr.isOpen)
                     OutlinedButton.icon(
                       icon: const Icon(Icons.android),
@@ -425,30 +464,16 @@ class _PrDetailScreenState extends ConsumerState<PrDetailScreen> {
                       onPressed: _busy
                           ? null
                           : () async {
-                              final messenger = ScaffoldMessenger.of(context);
+                              setState(() => _busy = true);
                               try {
-                                final p = await gh.apkPreview(
-                                  widget.repo,
-                                  pr.headSha,
+                                await downloadAndInstallPrApk(
+                                  context: context,
+                                  ref: ref,
+                                  repo: widget.repo,
+                                  headSha: pr.headSha,
                                 );
-                                if (p == null) {
-                                  messenger.showSnackBar(
-                                    SnackBar(content: Text(s.noTestBuild)),
-                                  );
-                                } else {
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        '${p.artifactName} (${p.sizeLabel})',
-                                      ),
-                                    ),
-                                  );
-                                  await _open(p.runUrl);
-                                }
-                              } on AppException catch (e) {
-                                messenger.showSnackBar(
-                                  SnackBar(content: Text(s.error(e.message))),
-                                );
+                              } finally {
+                                if (mounted) setState(() => _busy = false);
                               }
                             },
                     ),
