@@ -470,7 +470,13 @@ class ChatController extends Notifier<ChatState> {
       (m) => m.role == ChatRole.user && !m.hidden,
       orElse: () => ChatMessage.user(''),
     );
-    final tier = TaskClassifier.classify(lastUser.text);
+    final tier = TaskClassifier.classifyInContext(
+      lastUser.text,
+      [
+        for (final m in _history)
+          if (m.role == ChatRole.user && !m.hidden) m.text,
+      ],
+    );
     String? usedWorkerId;
     var ok = false;
     try {
@@ -478,7 +484,8 @@ class ChatController extends Notifier<ChatState> {
       final workers = await ProviderSelector(state.modelId)
           .workers(settings, store, router, tier);
       Leader? leader;
-      if (settings.leaderMode && TaskClassifier.useLeader(tier)) {
+      if ((settings.leaderMode || tier != TaskTier.light) &&
+          TaskClassifier.useLeader(tier)) {
         final leaders = await ProviderSelector(state.modelId)
             .leaders(settings, store, router, tier);
         if (leaders.isNotEmpty) {
@@ -535,7 +542,7 @@ class ChatController extends Notifier<ChatState> {
       if (tier != TaskTier.light) {
         _projectContext ??= await loadProjectContext(gh, repo);
       }
-      _session.testFirst = settings.testFirst;
+      _session.testFirst = settings.testFirst || tier != TaskTier.light;
       final notesStore = ref.read(notesStoreProvider);
       if (!_scopeLoaded) {
         _scopeLoaded = true;
@@ -678,6 +685,7 @@ class ChatController extends Notifier<ChatState> {
           _session.testGateShown = false;
           _session.requireRootCause = isBugFixRequest(lastUser.text);
           _session.rootCauseGateShown = false;
+          _session.allowTestRemoval = intentAllowsTestRemoval(lastUser.text);
           _session.allowLargeChange =
               intentAllowsLargeChange(lastUser.text) ||
               RegExp(r'SIZE:\s*big', caseSensitive: false).hasMatch(plan);
@@ -697,7 +705,7 @@ class ChatController extends Notifier<ChatState> {
                 ? ''
                 : (_projectContext ?? ''),
             bugFixTest: _session.requireTest,
-            testFirst: settings.testFirst,
+            testFirst: settings.testFirst || tier != TaskTier.light,
             platformScope: _session.platformScope,
             taskPlan: [
               _session.taskPlan.render(),

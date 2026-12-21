@@ -26,6 +26,31 @@ class TaskClassifier {
     return edits ? TaskTier.standard : TaskTier.light;
   }
 
+  static final _continuation = RegExp(
+    r'^(ok|okay|yes|go|go ahead|continue|start|proceed|do it|تمام|تمام ابدا|ابدا|ابدأ|ابدا يلا|يلا|كمل|كمّل|كملي|نفذ|نفّذ|اه|أه|ايوه|أيوه|موافق|ماشي|طيب|اشتغل|ابدأ يلا)[\s.!،؟?]*$',
+    caseSensitive: false,
+  );
+
+  /// Short replies like "تمام ابدا" or "continue" carry no task words, so they
+  /// inherit the strongest tier of the recent messages. Without this a big
+  /// edit task fell to the weakest model as soon as the user said "go".
+  static TaskTier classifyInContext(String text, List<String> userTexts) {
+    final own = classify(text);
+    final t = text.trim();
+    if (own != TaskTier.light || (t.length > 40 && !_continuation.hasMatch(t))) {
+      return own;
+    }
+    var best = own;
+    final recent = userTexts.length > 6
+        ? userTexts.sublist(userTexts.length - 6)
+        : userTexts;
+    for (final u in recent) {
+      final c = classify(u);
+      if (c.index > best.index) best = c;
+    }
+    return best;
+  }
+
   /// The leader (plan + review) is only worth its requests for real edits.
   static bool useLeader(TaskTier tier) => tier != TaskTier.light;
 

@@ -44,7 +44,21 @@ class SessionState {
   final Set<String> seenPaths = {};
 
   /// Marks files already read or written (e.g. restored from a saved chat).
-  void markSeen(String path) => seenPaths.add(normalizePath(path));
+  void markSeen(String path) {
+    final p = normalizePath(path);
+    seenPaths.add(p);
+    readPaths.add(p);
+  }
+
+  /// Paths whose content the agent actually saw or wrote (test-file guard).
+  final Set<String> readPaths = {};
+
+  /// The user explicitly asked to remove or shrink tests.
+  bool allowTestRemoval = false;
+
+  /// A change that removed/shrank tests was committed this run, so a green CI
+  /// proves little.
+  bool testsShrunk = false;
 
   /// Rebuilds the diff-guard scope from a saved transcript, so files the agent
   /// read or wrote before an app restart are not reported as "never read".
@@ -1454,6 +1468,24 @@ class ToolExecutor {
         }
       }
     }
+    for (final c in changes) {
+      final problem = testFileProblem(
+        path: c.path,
+        oldText: c.oldText,
+        newText: c.newText,
+        wasRead: state.readPaths.contains(normalizePath(c.path)),
+        allowRemoval: state.allowTestRemoval,
+      );
+      if (problem != null) {
+        state.log('guard: $problem');
+        return ToolResult(problem, isError: true);
+      }
+      final o = c.oldText;
+      final n = c.newText;
+      if (o != null && isTestPath(c.path) && (n == null || testCount(n) < testCount(o))) {
+        state.testsShrunk = true;
+      }
+    }
     final broken = await _removedSymbolsStillUsed(changes);
     if (broken.isNotEmpty) {
       return ToolResult(
@@ -1705,7 +1737,11 @@ class ToolExecutor {
       ci = await _branchCi(branch);
     }
     return ToolResult(switch (ci) {
-      CiState.success => 'CI passed on $branch.',
+      CiState.success => state.testsShrunk
+          ? 'CI passed on $branch, BUT this run removed or reduced tests, so a '
+              'green CI is NOT proof the change works. Restore the tests and say '
+              'so plainly in your report.'
+          : 'CI passed on $branch.',
       CiState.failure =>
         'CI FAILED on $branch. Use list_workflows/get_run_status/get_run_logs to find the failing step, fix it, then check again.',
       CiState.pending =>

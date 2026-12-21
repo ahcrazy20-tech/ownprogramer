@@ -54,6 +54,12 @@ class ProviderSelector {
         }).toList();
         if (roomy.isNotEmpty) ids = roomy;
       }
+      // Code-changing tasks: strong models (the leader chain) go first; weak
+      // free-tier models stay only as the last fallback.
+      if (tier != TaskTier.light) {
+        final strong = s.leaderChain.where(ids.contains).toList();
+        ids = [...strong, ...ids.where((id) => !strong.contains(id))];
+      }
       // Big tasks read lots of code: try 1M-context models before the rest.
       if (tier == TaskTier.hard) ids = preferLongContext(ids, s.modelById);
       if (ids.isEmpty) {
