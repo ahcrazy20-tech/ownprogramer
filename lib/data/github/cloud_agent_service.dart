@@ -25,6 +25,9 @@ class CloudRunResult {
     this.summary = '',
     this.changed = const [],
     this.log = '',
+    this.prNumber,
+    this.prUrl = '',
+    this.prError = '',
   });
   final String? conclusion;
   final String runUrl;
@@ -33,6 +36,11 @@ class CloudRunResult {
   final String summary;
   final List<String> changed;
   final String log;
+
+  /// PR the agent opened itself from inside the run (and assigned to you).
+  final int? prNumber;
+  final String prUrl;
+  final String prError;
 }
 
 /// Installs the cloud agent, uploads the model key as an Actions secret
@@ -48,7 +56,9 @@ class CloudAgentService {
   /// The installed workflow can run several agents at once (run-name per branch).
   Future<bool> supportsParallel(RepoRef repo) async {
     final f = await gh.readFileOrNull(repo, CloudAgent.workflowPath, maxChars: 4000);
-    return f != null && f.text.contains(CloudAgent.parallelMarker);
+    return f != null &&
+        f.text.contains(CloudAgent.parallelMarker) &&
+        f.text.contains(CloudAgent.selfPrMarker);
   }
 
   /// Opens a PR adding the workflow + script. Returns it, or null when
@@ -130,6 +140,7 @@ class CloudAgentService {
     void Function(String status)? onStatus,
     bool Function()? isCancelled,
     bool parallel = false,
+    bool openPr = true,
     Duration poll = const Duration(seconds: 15),
     Duration timeout = const Duration(minutes: 58),
   }) async {
@@ -145,6 +156,7 @@ class CloudAgentService {
         'base_url': baseUrl,
         'build_cmd': buildCmd,
         if (fallbackModels.isNotEmpty) 'fallback_models': fallbackModels,
+        if (!openPr) 'open_pr': 'false',
       },
     );
     onStatus?.call('queued');
@@ -197,6 +209,9 @@ class CloudAgentService {
         for (final c in (parsed?['changed'] as List?) ?? const []) '$c',
       ],
       log: log,
+      prNumber: parsed?['pr_number'] as int?,
+      prUrl: (parsed?['pr_url'] as String?) ?? '',
+      prError: (parsed?['pr_error'] as String?) ?? '',
     );
   }
 }

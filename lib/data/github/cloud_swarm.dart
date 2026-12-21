@@ -2,6 +2,8 @@ import 'dart:async';
 
 import '../../domain/arena.dart';
 import '../../domain/entities.dart';
+import '../../domain/agent/leader.dart';
+import '../../domain/cloud/team_plan.dart';
 import 'cloud_agent_service.dart';
 import 'github_service.dart';
 
@@ -55,6 +57,7 @@ class CloudSwarm {
           buildCmd: buildCmd,
           fallbackModels: fallbackModels,
           parallel: true,
+          openPr: false,
           poll: poll,
           timeout: timeout,
           isCancelled: isCancelled,
@@ -166,4 +169,116 @@ String swarmSlug(String task, {int max = 20}) {
       .replaceAll(RegExp(r'^-+|-+$'), '');
   final cut = s.length > max ? s.substring(0, max).replaceAll(RegExp(r'-+$'), '') : s;
   return '${cut.isEmpty ? 'task' : cut}-${DateTime.now().millisecondsSinceEpoch % 100000}';
+}
+
+class TeamOutcome {
+  const TeamOutcome({
+    required this.plan,
+    required this.results,
+    required this.merged,
+    required this.conflicted,
+    required this.failed,
+    this.pr,
+    this.integrationBranch,
+  });
+  final TeamPlan plan;
+  final List<SwarmResult> results;
+  final List<String> merged;
+  final List<String> conflicted;
+  final List<String> failed;
+  final PullRequestInfo? pr;
+  final String? integrationBranch;
+}
+
+/// A team of cloud agents: the lead splits the task by file ownership, each
+/// teammate works on its own branch in parallel, and the lead merges the
+/// branches into one integration branch and opens a single PR.
+class CloudTeam {
+  CloudTeam(this.swarm, this.gh);
+  final CloudSwarm swarm;
+  final GitHubService gh;
+
+  /// Asks [lead] for the split; null when the task cannot be split safely.
+  static Future<TeamPlan?> plan(Leader lead, String languageName, String tree, String task) async {
+    final r = await lead.ask(teamLeadPrompt(languageName, tree), 'Task:\n$task');
+    final p = parseTeamPlan(r.text);
+    if (p == null || p.conflicts().isNotEmpty) return null;
+    return p;
+  }
+
+  Future<TeamOutcome> run(
+    RepoRef repo,
+    TeamPlan plan,
+    String task,
+    String slug,
+    List<String> models, {
+    required String baseUrl,
+    required String buildCmd,
+    void Function(SwarmMember m, String status)? onStatus,
+    bool Function()? isCancelled,
+    Duration poll = const Duration(seconds: 15),
+  }) async {
+    final members = [
+      for (var i = 0; i < plan.tasks.length; i++)
+        SwarmMember(
+          label: plan.tasks[i].title,
+          branch: 'ai/team-$slug-${i + 1}',
+          model: models[i % models.length],
+          task: plan.instructionsFor(i, task),
+        ),
+    ];
+    final results = await swarm.run(
+      repo,
+      members,
+      baseUrl: baseUrl,
+      buildCmd: buildCmd,
+      onStatus: onStatus,
+      isCancelled: isCancelled,
+      poll: poll,
+    );
+    final pushed = results.where((r) => r.pushed).toList();
+    final failed = [for (final r in results) if (!r.pushed) r.member.label];
+    if (pushed.isEmpty) {
+      return TeamOutcome(plan: plan, results: results, merged: const [], conflicted: const [], failed: failed);
+    }
+    final integration = 'ai/team-$slug';
+    await gh.createBranch(repo, integration);
+    final merged = <String>[];
+    final conflicted = <String>[];
+    for (final r in pushed) {
+      final ok = await gh.mergeBranch(repo, integration, r.member.branch);
+      (ok ? merged : conflicted).add(r.member.label);
+    }
+    if (merged.isEmpty) {
+      return TeamOutcome(
+        plan: plan,
+        results: results,
+        merged: merged,
+        conflicted: conflicted,
+        failed: failed,
+        integrationBranch: integration,
+      );
+    }
+    final rows = [
+      for (final r in results)
+        '- **${r.member.label}** (${r.member.model}): '
+            '${!r.pushed ? 'nothing pushed' : conflicted.contains(r.member.label) ? 'merge conflict, left out' : r.run!.built == true ? 'build + tests passed' : r.run!.built == false ? 'build FAILED' : 'not verified'}',
+    ].join('\n');
+    final pr = await gh.openPullRequest(
+      repo,
+      title: task.length > 70 ? '${task.substring(0, 70)}…' : task,
+      body: 'A team of ${results.length} cloud agents worked on separate branches and the lead merged them.\n\n$rows\n\n'
+          'CI on this branch checks the combined result.',
+      head: integration,
+    );
+    return TeamOutcome(
+      plan: plan,
+      results: results,
+      merged: merged,
+      conflicted: conflicted,
+      failed: failed,
+      pr: pr,
+      integrationBranch: integration,
+    );
+  }
 }
