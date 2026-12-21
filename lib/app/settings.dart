@@ -142,6 +142,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     _p = ref.read(prefsProvider);
     _migrateCleanV3();
     _migrateProvidersV1();
+    _migrateLineupV4();
     var models = ModelConfig.defaults;
     final stored = _p.getString('models');
     if (stored != null) {
@@ -223,6 +224,15 @@ class SettingsNotifier extends Notifier<AppSettings> {
     add('worker_chain', ['zai-glm', 'moonshot-kimi', 'nvidia-kimi'], 'groq');
     add('leader_chain', ['zai-glm', 'moonshot-kimi'], 'openrouter');
     _p.setBool('providers_v1', true);
+  }
+
+  /// One-time: refresh presets (verified model ids) and chains to the new
+  /// strong-first lineup; user variants and the custom model are kept.
+  void _migrateLineupV4() {
+    if (_p.getBool('lineup_v4') ?? false) return;
+    _p.setBool('models_clean_v3', false);
+    _migrateCleanV3();
+    _p.setBool('lineup_v4', true);
   }
 
   void _migrateCleanV3() {

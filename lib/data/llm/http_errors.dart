@@ -48,9 +48,14 @@ Future<Never> throwLlmError(Response<ResponseBody> res, String provider) async {
   // 402 = out of credits (OpenRouter/DeepSeek): treat like a quota error so
   // the router switches to the next model instead of retrying.
   if (status == 429 || status == 402 || msg.toLowerCase().contains('quota')) {
+    final daily = status == 402 ||
+        RegExp(
+          r'per day|daily|per-day|insufficient|balance|exceeded_current_quota|billing|credit|recharge|1113',
+        ).hasMatch(lower);
     throw QuotaException(
       '$provider: quota or rate limit reached. $msg',
       retryAfter: retry == null ? null : Duration(seconds: retry),
+      daily: daily,
     );
   }
   if (status == 401 || status == 403) {

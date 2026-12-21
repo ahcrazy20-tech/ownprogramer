@@ -33,16 +33,58 @@ void main() {
     expect(out.whereType<TextChunk>().single.text, 'ok');
   });
 
-  test('does not rotate on auth errors and rethrows after the last key', () async {
+  test('does not rotate on auth errors', () async {
     final bad = FakeLlm([LlmAuthException('bad key')]);
     final other = FakeLlm([
       [const TextChunk('x')],
     ]);
     await expectLater(run(KeyRotatingProvider([bad, other])), throwsA(isA<LlmAuthException>()));
     expect(other.calls, 0);
+  });
 
-    final q1 = FakeLlm([quota()]);
-    final q2 = FakeLlm([quota()]);
+  test('daily limit on every key rethrows so another model can take over', () async {
+    final q1 = FakeLlm([QuotaException('d', daily: true)]);
+    final q2 = FakeLlm([QuotaException('d', daily: true)]);
     await expectLater(run(KeyRotatingProvider([q1, q2])), throwsA(isA<QuotaException>()));
+  });
+
+  test('minute limit: waits for the first key and goes back to it', () async {
+    var t = DateTime.utc(2026, 12, 21, 12);
+    final k1 = FakeLlm([
+      QuotaException('rpm'),
+      [const TextChunk('one-again')],
+    ]);
+    final k2 = FakeLlm([
+      QuotaException('rpm'),
+    ]);
+    final waits = <Duration>[];
+    final p = KeyRotatingProvider(
+      [k1, k2],
+      now: () => t,
+      sleep: (d) async {
+        waits.add(d);
+        t = t.add(d);
+      },
+    );
+    final out = await run(p);
+    expect(out.whereType<TextChunk>().single.text, 'one-again');
+    expect(waits, isNotEmpty);
+    expect(p.currentIndex, 0);
+  });
+
+  test('a minute-limited key is used again after the window, first key first', () async {
+    var t = DateTime.utc(2026, 12, 21, 12);
+    final k1 = FakeLlm([
+      QuotaException('rpm'),
+      [const TextChunk('k1')],
+    ]);
+    final k2 = FakeLlm([
+      [const TextChunk('k2')],
+      [const TextChunk('k2b')],
+    ]);
+    final p = KeyRotatingProvider([k1, k2], now: () => t);
+    expect((await run(p)).whereType<TextChunk>().single.text, 'k2');
+    t = t.add(const Duration(seconds: 61));
+    expect((await run(p)).whereType<TextChunk>().single.text, 'k1');
   });
 }

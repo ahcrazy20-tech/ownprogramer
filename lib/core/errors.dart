@@ -42,8 +42,13 @@ class LlmException extends AppException {
 
 /// 429 / quota exhausted from an AI provider.
 class QuotaException extends LlmException {
-  QuotaException(super.message, {this.retryAfter}) : super(statusCode: 429);
+  QuotaException(super.message, {this.retryAfter, this.daily = false})
+    : super(statusCode: 429);
   final Duration? retryAfter;
+
+  /// The daily quota (or the balance) is used up: waiting a minute will not
+  /// help, so the next key / model must be used. False = per-minute limit.
+  final bool daily;
 }
 
 class LlmAuthException extends LlmException {

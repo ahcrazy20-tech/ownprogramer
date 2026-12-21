@@ -16,7 +16,7 @@ void main() {
 void modelPlanTests() {
   group('model plan', () {
     test('GLM 5.3 leads the leader chain and all chain ids exist', () {
-      expect(ModelConfig.defaultLeaderChain.first, 'lead-glm');
+      expect(ModelConfig.defaultLeaderChain.first, 'nvidia-kimi');
       final glm = ModelConfig.defaults.firstWhere((m) => m.id == 'lead-glm');
       expect(glm.model, 'z-ai/glm-5.3:free');
       for (final id in ModelConfig.defaultLeaderChain) {
@@ -28,7 +28,7 @@ void modelPlanTests() {
     });
 
     test('Gemini Helium leads the worker chain', () {
-      expect(ModelConfig.defaultWorkerChain.first, 'gemini-helium');
+      expect(ModelConfig.defaultWorkerChain.first, 'nvidia-kimi');
     });
 
     test('long-context models are moved first, order kept', () {

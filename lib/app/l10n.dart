@@ -72,6 +72,21 @@ class S {
     return clip;
   }
 
+  String get testKeys => _t('اختبر كل المفاتيح', 'Test all keys');
+  String keyTestLine(String slot, String status, String detail) =>
+      '$slot: $status${detail.isEmpty ? '' : '\n   $detail'}';
+  String get keyWorks => _t('شغال ✅', 'works ✅');
+  String get keyBad => _t('المفتاح غلط أو مرفوض ❌', 'bad key ❌');
+  String get keyNoBalance =>
+      _t('الرصيد/الحد اليومي خلصان ❌', 'no balance / daily limit ❌');
+  String get keyRate =>
+      _t('حد الدقيقة (المفتاح سليم) ⏳', 'rate limited (key is fine) ⏳');
+  String get keyWrongModel =>
+      _t('اسم الموديل غلط ❌', 'wrong model id ❌');
+  String get keyError => _t('خطأ ❌', 'error ❌');
+  String get noKeysToTest =>
+      _t('مفيش مفاتيح محفوظة للموديل ده.', 'No saved keys for this model.');
+
   String get testFirst =>
       _t('اختبر قبل ما تفتح PR', 'Test before opening a PR');
   String get testFirstHelp => _t(

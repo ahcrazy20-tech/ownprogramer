@@ -128,33 +128,43 @@ class ModelConfig {
     ),
   ];
 
-  /// Default leader order, strongest free planners first.
+  /// Default leader order, strongest planners first (models without a saved
+  /// key are skipped automatically).
   static const defaultLeaderChain = [
+    'nvidia-kimi',
     'lead-glm',
+    'or-intellect',
     'lead-nemotron-ultra',
     'gemini-helium',
     'lead-nemotron-lightning',
     'lead-flint',
     'zai-glm',
     'moonshot-kimi',
-    'nvidia-kimi',
     'openrouter',
   ];
 
-  /// Default worker order: Gemini Helium primary, then Gemini free fallbacks,
-  /// OpenRouter auto-free router, and Groq high-speed models.
+  /// Default worker order. Strong models first (code-changing tasks use this
+  /// order); quick/cheap ones last. Flash-Lite and Llama 3.3 are only used for
+  /// light tasks (see ProviderSelector). z.ai / Moonshot direct need a paid
+  /// balance, so they come after the free options.
   static const defaultWorkerChain = [
+    'nvidia-kimi',
+    'or-intellect',
+    'lead-glm',
+    'lead-nemotron-ultra',
     'gemini-helium',
     'gemini-hydrogen',
     'gemini',
-    'gemini-lite',
+    'groq',
     'openrouter',
     'zai-glm',
     'moonshot-kimi',
-    'nvidia-kimi',
-    'groq',
     'groq-llama',
+    'gemini-lite',
   ];
+
+  /// Models that must never run code-changing tasks (only light ones).
+  static const lightOnly = {'gemini-lite', 'groq-llama'};
 
   /// Clean late-2026 free-tier lineup (12 models across 3 free providers + Custom).
   /// `defaults.first` MUST remain a Gemini preset (used by catalog tests).
@@ -200,6 +210,15 @@ class ModelConfig {
       baseUrl: 'https://openrouter.ai/api/v1',
       dailyLimit: 50,
     ),
+    ModelConfig(
+      id: 'or-intellect',
+      label: 'OpenRouter INTELLECT-4',
+      kind: ProviderKind.openai,
+      model: 'prime-intellect/intellect-4:free',
+      keyRef: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      dailyLimit: 50,
+    ),
     // --- Groq (Free, ultra-fast fallback) ---
     ModelConfig(
       id: 'groq',
@@ -240,9 +259,9 @@ class ModelConfig {
     // --- NVIDIA Build (trial API, ~40 RPM; do not send secrets) ---
     ModelConfig(
       id: 'nvidia-kimi',
-      label: 'NVIDIA Kimi K2.6',
+      label: 'NVIDIA Kimi K3.1 Pro',
       kind: ProviderKind.openai,
-      model: 'moonshotai/kimi-k2.6',
+      model: 'moonshotai/kimi-k3.1-pro',
       keyRef: 'nvidia',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
     ),
@@ -269,7 +288,11 @@ int? knownContextWindow(ModelConfig m) {
   final id = m.model.toLowerCase();
   if (m.kind == ProviderKind.gemini) return 1000000;
   if (m.baseUrl.contains('openrouter.ai')) {
-    if (id.contains('glm-5') || id.contains('nemotron-3')) return 1000000;
+    if (id.contains('glm-5') ||
+        id.contains('nemotron-3') ||
+        id.contains('intellect-4')) {
+      return 1000000;
+    }
     if (id.contains('flint')) return 262000;
     if (id == 'openrouter/free') return 200000;
   }

@@ -54,6 +54,12 @@ class ProviderSelector {
         }).toList();
         if (roomy.isNotEmpty) ids = roomy;
       }
+      // Light-only models (Flash-Lite, Llama 3.3) never run code-changing
+      // tasks unless nothing else is usable.
+      if (tier != TaskTier.light) {
+        final capable = ids.where((id) => !ModelConfig.lightOnly.contains(id)).toList();
+        if (capable.isNotEmpty) ids = capable;
+      }
       // Code-changing tasks: strong models (the leader chain) go first; weak
       // free-tier models stay only as the last fallback.
       if (tier != TaskTier.light) {

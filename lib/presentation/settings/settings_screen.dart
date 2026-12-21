@@ -7,6 +7,7 @@ import '../../app/settings.dart';
 import '../../core/errors.dart';
 import '../../data/llm/limits_registry.dart';
 import '../../data/llm/model_catalog.dart';
+import '../../domain/llm/key_test.dart';
 import '../../domain/model_config.dart';
 import '../common/model_picker.dart';
 import 'backup_tile.dart';
@@ -495,6 +496,53 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
     super.dispose();
   }
 
+  Future<void> _testKeys() async {
+    final s = S.of(context);
+    final st = ref.read(settingsProvider);
+    final store = ref.read(secureStoreProvider);
+    final family = widget.model.keyFamily;
+    final slots = <String>{
+      family,
+      ...st.extraKeyRefs.where((r) => r.split('#').first == family),
+    }.toList();
+    setState(() {
+      _busy = true;
+      _info = null;
+      _error = null;
+    });
+    final lines = <String>[];
+    for (final ref0 in slots) {
+      var key = ref0 == _keyRef ? _keyC.text.trim() : '';
+      if (key.isEmpty) key = await store.aiKey(ref0) ?? '';
+      if (key.isEmpty) continue;
+      final cfg = widget.model.copyWith(
+        model: _nameC.text.trim(),
+        baseUrl: _urlC.text.trim(),
+      );
+      final name = s.keyN(ref0.contains('#') ? ref0.split('#').last : '1');
+      try {
+        final r = await testProvider(buildSingleKeyProvider(cfg, key));
+        final label = switch (r.status) {
+          KeyTestStatus.works => s.keyWorks,
+          KeyTestStatus.badKey => s.keyBad,
+          KeyTestStatus.noBalance => s.keyNoBalance,
+          KeyTestStatus.rateLimit => s.keyRate,
+          KeyTestStatus.wrongModel => s.keyWrongModel,
+          KeyTestStatus.error => s.keyError,
+        };
+        final d = r.detail.length > 120 ? r.detail.substring(0, 120) : r.detail;
+        lines.add(s.keyTestLine(name, label, r.ok ? '' : d));
+      } on AppException catch (e) {
+        lines.add(s.keyTestLine(name, s.keyError, e.message));
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _info = lines.isEmpty ? s.noKeysToTest : lines.join('\n');
+    });
+  }
+
   Future<void> _fetch() async {
     final s = S.of(context);
     final cfg = widget.model.copyWith(
@@ -626,6 +674,11 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
                     )
                   : const Icon(Icons.cloud_download_outlined),
               label: Text(s.fetchModels),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _testKeys,
+              icon: const Icon(Icons.vpn_key_outlined),
+              label: Text(s.testKeys),
             ),
             if (_info != null)
               Padding(
