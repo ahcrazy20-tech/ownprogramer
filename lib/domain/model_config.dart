@@ -73,6 +73,17 @@ class ModelConfig {
       .toList();
 
   /// Kept for backwards compatibility with older saved settings.
+  /// Key families that get [maxKeySlots] numbered slots (`family`, `family#2`...).
+  static const keyFamilies = [
+    'gemini',
+    'openrouter',
+    'groq',
+    'zai',
+    'moonshot',
+    'nvidia',
+  ];
+  static const maxKeySlots = 4;
+
   static const leaderKeyRef = 'openrouter#leader';
 
   /// Strongest verified free OpenRouter `:free` models for planning & review.
@@ -124,6 +135,8 @@ class ModelConfig {
     'gemini-helium',
     'lead-nemotron-lightning',
     'lead-flint',
+    'zai-glm',
+    'moonshot-kimi',
     'openrouter',
   ];
 
@@ -135,6 +148,9 @@ class ModelConfig {
     'gemini',
     'gemini-lite',
     'openrouter',
+    'zai-glm',
+    'moonshot-kimi',
+    'nvidia-kimi',
     'groq',
     'groq-llama',
   ];
@@ -201,6 +217,33 @@ class ModelConfig {
       keyRef: 'groq',
       baseUrl: 'https://api.groq.com/openai/v1',
       dailyLimit: 1000,
+    ),
+    // --- z.ai (GLM, OpenAI-compatible; model name editable in Settings) ---
+    ModelConfig(
+      id: 'zai-glm',
+      label: 'z.ai GLM 5.1',
+      kind: ProviderKind.openai,
+      model: 'glm-5.1',
+      keyRef: 'zai',
+      baseUrl: 'https://api.z.ai/api/paas/v4',
+    ),
+    // --- Moonshot (Kimi) ---
+    ModelConfig(
+      id: 'moonshot-kimi',
+      label: 'Moonshot Kimi K2.6',
+      kind: ProviderKind.openai,
+      model: 'kimi-k2.6',
+      keyRef: 'moonshot',
+      baseUrl: 'https://api.moonshot.ai/v1',
+    ),
+    // --- NVIDIA Build (trial API, ~40 RPM; do not send secrets) ---
+    ModelConfig(
+      id: 'nvidia-kimi',
+      label: 'NVIDIA Kimi K2.6',
+      kind: ProviderKind.openai,
+      model: 'moonshotai/kimi-k2.6',
+      keyRef: 'nvidia',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
     ),
     // --- Custom OpenAI-compatible ---
     ModelConfig(
