@@ -24,6 +24,30 @@ class SettingsScreen extends ConsumerWidget {
     final n = ref.read(settingsProvider.notifier);
     final usage = ref.watch(usageStoreProvider);
     final info = ref.watch(packageInfoProvider).value;
+    final geminiModels =
+        st.models.where((m) => m.kind == ProviderKind.gemini).toList();
+    final openRouterModels = st.models
+        .where((m) => m.kind != ProviderKind.gemini && m.keyFamily == 'openrouter')
+        .toList();
+    final groqModels = st.models
+        .where((m) => m.kind != ProviderKind.gemini && m.keyFamily == 'groq')
+        .toList();
+    final otherModels = st.models
+        .where(
+          (m) =>
+              m.kind != ProviderKind.gemini &&
+              m.keyFamily != 'openrouter' &&
+              m.keyFamily != 'groq',
+        )
+        .toList();
+    final safeDefault = st.models.any((m) => m.id == st.defaultModelId)
+        ? st.defaultModelId
+        : st.models.first.id;
+    final safeFallback =
+        st.fallbackModelId != null &&
+            st.models.any((m) => m.id == st.fallbackModelId)
+        ? st.fallbackModelId
+        : null;
     return Scaffold(
       appBar: AppBar(title: Text(s.settings)),
       body: ListView(
@@ -82,11 +106,23 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           const Divider(),
+          _Header(s.apiKeysHeader),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              s.apiKeysHelp,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          const _ProviderKeysRow(title: 'Google Gemini', family: 'gemini'),
+          const _ProviderKeysRow(title: 'OpenRouter', family: 'openrouter'),
+          const _ProviderKeysRow(title: 'Groq', family: 'groq'),
+          const Divider(),
           _Header(s.models),
           ListTile(
             title: Text(s.defaultModel),
             trailing: DropdownButton<String>(
-              value: st.defaultModelId,
+              value: safeDefault,
               onChanged: (v) => n.setDefaultModel(v!),
               items: [
                 for (final m in st.models)
@@ -97,7 +133,7 @@ class SettingsScreen extends ConsumerWidget {
           ListTile(
             title: Text(s.fallbackModel),
             trailing: DropdownButton<String?>(
-              value: st.fallbackModelId,
+              value: safeFallback,
               onChanged: n.setFallbackModel,
               items: [
                 DropdownMenuItem<String?>(value: null, child: Text(s.none)),
@@ -106,7 +142,32 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
-          for (final m in st.models) _ModelTile(model: m),
+          if (geminiModels.isNotEmpty) ...[
+            const _SubHeader('Google Gemini (Free · 1M)'),
+            for (final m in geminiModels) _ModelTile(model: m),
+          ],
+          if (openRouterModels.isNotEmpty) ...[
+            const _SubHeader('OpenRouter (Free :free)'),
+            for (final m in openRouterModels) _ModelTile(model: m),
+          ],
+          if (groqModels.isNotEmpty) ...[
+            const _SubHeader('Groq (Free · Fast)'),
+            for (final m in groqModels) _ModelTile(model: m),
+          ],
+          if (otherModels.isNotEmpty) ...[
+            const _SubHeader('Custom'),
+            for (final m in otherModels) _ModelTile(model: m),
+          ],
+          ListTile(
+            leading: const Icon(Icons.restore),
+            title: Text(s.resetModels),
+            onTap: () {
+              n.resetModelsToDefaults();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(s.resetModelsDone)),
+              );
+            },
+          ),
           ListTile(
             title: Text(s.tokenBudget),
             subtitle: Text(
@@ -235,6 +296,98 @@ class _Header extends StatelessWidget {
           ?.copyWith(color: Theme.of(context).colorScheme.primary),
     ),
   );
+}
+
+class _SubHeader extends StatelessWidget {
+  const _SubHeader(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+        color: Theme.of(context).colorScheme.secondary,
+      ),
+    ),
+  );
+}
+
+class _ProviderKeysRow extends ConsumerWidget {
+  const _ProviderKeysRow({required this.title, required this.family});
+  final String title;
+  final String family;
+
+  Future<void> _editSlot(
+    BuildContext context,
+    WidgetRef ref,
+    String keyRef,
+    int accountIndex,
+  ) async {
+    final s = S.of(context);
+    final c = TextEditingController();
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('$title · ${s.accountN(accountIndex)}'),
+        content: TextField(
+          controller: c,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(labelText: s.apiKey),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: Text(s.cancel)),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, c.text.trim()),
+            child: Text(s.save),
+          ),
+        ],
+      ),
+    );
+    if (saved == null) return;
+    await ref.read(secureStoreProvider).setAiKey(keyRef, saved);
+    ref.invalidate(_keyProvider(keyRef));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = S.of(context);
+    final ref1 = family;
+    final ref2 = '$family#2';
+    final has1 = ref.watch(_keyProvider(ref1)).value ?? false;
+    final has2 = ref.watch(_keyProvider(ref2)).value ?? false;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(title, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+          ActionChip(
+            avatar: Icon(
+              has1 ? Icons.check_circle : Icons.vpn_key_outlined,
+              size: 16,
+              color: has1 ? Colors.green : null,
+            ),
+            label: Text(s.accountN(1)),
+            onPressed: () => _editSlot(context, ref, ref1, 1),
+          ),
+          const SizedBox(width: 6),
+          ActionChip(
+            avatar: Icon(
+              has2 ? Icons.check_circle : Icons.vpn_key_outlined,
+              size: 16,
+              color: has2 ? Colors.green : null,
+            ),
+            label: Text(s.accountN(2)),
+            onPressed: () => _editSlot(context, ref, ref2, 2),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ModelTile extends ConsumerWidget {
