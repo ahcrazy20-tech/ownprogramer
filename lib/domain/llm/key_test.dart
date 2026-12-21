@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import '../../core/errors.dart';
 import '../chat.dart';
 import 'llm_provider.dart';
 
 enum KeyTestStatus {
   works,
+  slow,
   badKey,
   noBalance,
   rateLimit,
@@ -21,7 +24,10 @@ class KeyTestResult {
 
 /// Sends one tiny request through [provider] (built for a single key) and
 /// maps the outcome to a reason the user can act on.
-Future<KeyTestResult> testProvider(LlmProvider provider) async {
+Future<KeyTestResult> testProvider(
+  LlmProvider provider, {
+  Duration timeout = const Duration(seconds: 90),
+}) async {
   try {
     await provider
         .stream(
@@ -30,8 +36,14 @@ Future<KeyTestResult> testProvider(LlmProvider provider) async {
           tools: const [],
         )
         .firstWhere((c) => c is TextChunk || c is StopChunk || c is UsageChunk)
-        .timeout(const Duration(seconds: 40));
+        .timeout(timeout);
     return const KeyTestResult(KeyTestStatus.works);
+  } on TimeoutException {
+    // Free endpoints (NVIDIA Build) queue requests; no answer is not an error.
+    return KeyTestResult(
+      KeyTestStatus.slow,
+      'No answer within ${timeout.inSeconds}s',
+    );
   } on LlmAuthException catch (e) {
     return KeyTestResult(KeyTestStatus.badKey, e.message);
   } on QuotaException catch (e) {

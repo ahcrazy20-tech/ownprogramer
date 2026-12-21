@@ -102,6 +102,12 @@ class S {
   );
   String get keyRate =>
       _t('حد الدقيقة (المفتاح سليم) ⏳', 'rate limited (key is fine) ⏳');
+  String get keySlow => _t(
+    'مفيش رد في الوقت ده: الموديل المجاني في طابور وبطيء (مش غلط في المفتاح) ⏳',
+    'no answer in time: the free endpoint is queued/slow (not a key error) ⏳',
+  );
+  String restoreModelName(String name) =>
+      _t('استرجع الاسم الأصلي: $name', 'Restore original name: $name');
   String get keyUpstream => _t(
     'المزوّد الأصلي للموديل مضغوط (مش مشكلة في مفتاحك) ⏳',
     "the model's host is overloaded (not your key) ⏳",

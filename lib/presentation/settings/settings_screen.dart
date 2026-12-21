@@ -514,6 +514,14 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
     super.dispose();
   }
 
+  /// The built-in model name for this preset (null for custom entries).
+  String? _presetModelName() {
+    for (final d in ModelConfig.defaults) {
+      if (d.id == widget.model.id && d.model.isNotEmpty) return d.model;
+    }
+    return null;
+  }
+
   Future<void> _testKeys() async {
     final s = S.of(context);
     final st = ref.read(settingsProvider);
@@ -539,13 +547,14 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
       );
       final name = s.keyN(ref0.contains('#') ? ref0.split('#').last : '1');
       try {
-        final r = await testProvider(buildSingleKeyProvider(cfg, key));
+        final r = await testProvider(buildSingleKeyProvider(cfg, key, maxTokens: 16));
         final label = switch (r.status) {
           KeyTestStatus.works => s.keyWorks,
           KeyTestStatus.badKey => s.keyBad,
           KeyTestStatus.noBalance => s.keyNoBalance,
           KeyTestStatus.rateLimit => s.keyRate,
           KeyTestStatus.upstream => s.keyUpstream,
+          KeyTestStatus.slow => s.keySlow,
           KeyTestStatus.wrongModel => s.keyWrongModel,
           KeyTestStatus.error => s.keyError,
         };
@@ -699,6 +708,12 @@ class _ModelEditDialogState extends ConsumerState<_ModelEditDialog> {
               icon: const Icon(Icons.vpn_key_outlined),
               label: Text(s.testKeys),
             ),
+            if (_presetModelName() case final d? when d != _nameC.text.trim())
+              TextButton.icon(
+                onPressed: () => setState(() => _nameC.text = d),
+                icon: const Icon(Icons.restore),
+                label: Text(s.restoreModelName(d)),
+              ),
             if (_info != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
