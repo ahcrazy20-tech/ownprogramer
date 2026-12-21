@@ -14,6 +14,7 @@ class TurnReport {
     String? baselineBroken,
     Set<String> committedPaths = const {},
     int requests = 0,
+    bool ciDispatchedManually = false,
   }) {
     String t(String ar, String en) => arabic ? ar : en;
     final files = <String>[];
@@ -43,7 +44,15 @@ class TurnReport {
     b.writeln(t('• الملفات: ${files.length} (+$added / -$removed)', '• Files: ${files.length} (+$added / -$removed)'));
     b.writeln(
       verification.isEmpty
-          ? t('• البناء: لم يتم التحقق ببناء حقيقي', '• Build: NOT verified by a real build')
+          ? (ciDispatchedManually
+                ? t(
+                    '• البناء: تم تشغيل workflow يدوياً — تحقق من نجاح الـ Run قبل الدمج',
+                    '• Build: workflow dispatched manually — confirm run succeeded before merging',
+                  )
+                : t(
+                    '• البناء: لم يتم التحقق ببناء حقيقي',
+                    '• Build: NOT verified by a real build',
+                  ))
           : '• ${t('البناء', 'Build')}: $verification',
     );
     if (baselineBroken != null) {
@@ -69,6 +78,31 @@ class TurnReport {
       b.writeln('• ⚠️ $f');
     }
     return b.toString().trimRight();
+  }
+
+  /// Returns a clear block reason when a PR should NOT be auto-merged.
+  static String? mergeBlockedReason({
+    required bool? leaderApproved,
+    required bool? debugApproved,
+    required String verification,
+    required Map<String, String> failedEdits,
+    bool arabic = true,
+  }) {
+    if (failedEdits.isNotEmpty) {
+      return arabic
+          ? 'توجد تعديلات فشلت (${failedEdits.keys.join(', ')}).'
+          : 'Some edits failed (${failedEdits.keys.join(', ')}).';
+    }
+    if (leaderApproved == false) {
+      return arabic ? 'مراجعة القائد مرفوضة.' : 'Leader review rejected this PR.';
+    }
+    if (debugApproved == false) {
+      return arabic ? 'مراجعة الأخطاء (Debug) رفضت التعديل.' : 'Debug review rejected this PR.';
+    }
+    if (verification.contains('FAILED')) {
+      return arabic ? 'بناء CI فشل.' : 'CI build failed.';
+    }
+    return null;
   }
 
   /// (badge, arabic, english) computed only from facts.
