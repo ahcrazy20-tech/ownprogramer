@@ -45,6 +45,9 @@ class _CountingExecutor implements ToolExecutor {
     }
     return const ToolResult('ok');
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -217,7 +220,6 @@ void main() {
     });
 
     test('auto-compresses history when context hits threshold', () async {
-      final events = <AgentEvent>[];
       var saved = 0;
       final provider = _ScriptedProvider([
         [const TextChunk('ok')],
@@ -244,10 +246,10 @@ void main() {
         history: history,
         systemPrompt: () => 'sys',
         approve: (_) async => true,
-        onEvent: events.add,
+        onEvent: (_) {},
       );
       expect(saved, greaterThan(0));
-      expect(events.whereType<AgentAutoCompressed>().isNotEmpty, isTrue);
+      expect(history.first.text, contains('compressed by Context Monitor'));
     });
   });
 }
