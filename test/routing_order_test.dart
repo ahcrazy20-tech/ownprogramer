@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:repopilot/core/errors.dart';
@@ -43,6 +45,19 @@ AppSettings _settings() => AppSettings(
   maxDebugRounds: 1,
   extraKeyRefs: const [],
 );
+
+class _Hang implements LlmProvider {
+  @override
+  String get id => 'hang';
+  @override
+  String get label => 'Hang';
+  @override
+  Stream<LlmChunk> stream({
+    required String systemPrompt,
+    required List<ChatMessage> messages,
+    required List<ToolSpec> tools,
+  }) => Stream<LlmChunk>.fromFuture(Completer<LlmChunk>().future);
+}
 
 void main() {
   test('code tasks put strong models first and keep lite models out', () {
@@ -98,6 +113,22 @@ void main() {
     expect(await run(QuotaException('x', daily: true)), KeyTestStatus.noBalance);
     expect(await run(QuotaException('x')), KeyTestStatus.rateLimit);
     expect(await run(LlmAuthException('bad')), KeyTestStatus.badKey);
+  });
+
+  test('every seeded preset has a unique id and a model that matches its label', () {
+    final ids = ModelConfig.defaults.map((m) => m.id).toList();
+    expect(ids.toSet().length, ids.length);
+    final nv = {for (final m in ModelConfig.defaults.where((m) => m.keyFamily == 'nvidia')) m.id: m.model};
+    expect(nv, {
+      'nvidia-kimi': 'moonshotai/kimi-k3.1-pro',
+      'nvidia-nemotron-ultra': 'nvidia/nemotron-3-ultra-550b-a55b',
+      'nvidia-glm': 'z-ai/glm-5.3-flash',
+    });
+  });
+
+  test('a slow endpoint is reported as slow, not as an error', () async {
+    final r = await testProvider(_Hang(), timeout: const Duration(milliseconds: 50));
+    expect(r.status, KeyTestStatus.slow);
   });
 
   test('models without a key are not in the order', () {

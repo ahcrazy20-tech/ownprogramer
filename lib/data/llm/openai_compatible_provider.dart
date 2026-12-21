@@ -19,7 +19,11 @@ class OpenAICompatibleProvider implements LlmProvider {
     required this.label,
     required this.id,
     Dio? dio,
+    this.maxOutputTokens,
   }) : _dio = dio ?? Dio();
+
+  /// Overrides the output cap (the key test sends a tiny request).
+  final int? maxOutputTokens;
 
   final String baseUrl;
 
@@ -142,7 +146,7 @@ class OpenAICompatibleProvider implements LlmProvider {
     required List<ChatMessage> messages,
     required List<ToolSpec> tools,
   }) async* {
-    var cap = defaultMaxTokens;
+    var cap = maxOutputTokens ?? defaultMaxTokens;
     Response<ResponseBody>? ok;
     for (var attempt = 0;; attempt++) {
       final Response<ResponseBody> r;
