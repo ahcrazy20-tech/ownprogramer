@@ -14,6 +14,9 @@ class CloudAgent {
   /// Present in workflows that name each run after its branch and queue per
   /// branch, so several agents can run in parallel (contest / team).
   static const parallelMarker = 'run-name:';
+
+  /// Present in workflows whose agent opens the PR itself (and notifies you).
+  static const selfPrMarker = 'open_pr:';
   static String get script => cloudAgentScript;
 
   static const workflowYaml = r'''name: RepoPilot cloud agent
@@ -37,12 +40,17 @@ on:
         description: Build/test command the agent must make pass
         required: false
         default: ''
+      open_pr:
+        description: Open the PR from inside the run (assigns and notifies you)
+        required: false
+        default: 'true'
       fallback_models:
         description: Comma-separated fallback model ids on the same provider
         required: false
         default: ''
 permissions:
   contents: write
+  pull-requests: write
 concurrency:
   group: repopilot-agent-${{ inputs.branch || github.ref }}
   cancel-in-progress: false
@@ -86,6 +94,7 @@ jobs:
           LLM_BASE_URL: ${{ inputs.base_url }}
           BUILD_CMD: ${{ inputs.build_cmd }}
           FALLBACK_MODELS: ${{ inputs.fallback_models }}
+          OPEN_PR: ${{ inputs.open_pr }}
         run: python3 .github/repopilot/agent.py
 ''';
 

@@ -1,0 +1,48 @@
+name: Weekly self-improvement
+# Reads the agent's recent PRs and their failing checks, updates the learned
+# prompt rules (assets/learned_rules.json) and opens a PR for you to review.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+jobs:
+  improve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Analyze recent agent PRs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: dart run tool/self_improve.dart
+      - name: Open a PR when the rules changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Only the rules matter: the date/statistics alone must not open a PR.
+          python3 - <<'PY'
+          import json, subprocess
+          new = json.load(open('assets/learned_rules.json'))
+          old = json.loads(subprocess.run(['git', 'show', 'HEAD:assets/learned_rules.json'], capture_output=True, text=True).stdout or '{}')
+          open('/tmp/changed', 'w').write('yes' if new.get('rules') != old.get('rules') else 'no')
+          PY
+          if [ "$(cat /tmp/changed)" != "yes" ]; then echo "Rules unchanged."; exit 0; fi
+          BRANCH="ai/self-improve-$(date +%Y%m%d)"
+          git config user.name "RepoPilot self-improve"
+          git config user.email "repopilot@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add assets/learned_rules.json docs/self-improve-report.md
+          git commit -m "chore: weekly learned rules from failed agent PRs"
+          git push origin "$BRANCH"
+          gh pr create --base "${{ github.event.repository.default_branch }}" --head "$BRANCH" \
+            --title "Weekly self-improvement: learned rules" --body-file docs/self-improve-report.md

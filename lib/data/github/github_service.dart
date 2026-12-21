@@ -629,6 +629,22 @@ class GitHubService {
     );
   }
 
+  /// Merges branch [head] into branch [base] (GitHub merge API). Returns false
+  /// on a merge conflict, true when merged or already up to date.
+  Future<bool> mergeBranch(RepoRef repo, String base, String head) async {
+    try {
+      await _request(
+        'POST',
+        '${_r(repo)}/merges',
+        body: {'base': base, 'head': head, 'commit_message': 'Merge $head into $base'},
+      );
+      return true;
+    } on GitHubException catch (e) {
+      if (e.statusCode == 409) return false;
+      rethrow;
+    }
+  }
+
   Future<void> closePullRequest(RepoRef repo, int number) async {
     await _request(
       'PATCH',

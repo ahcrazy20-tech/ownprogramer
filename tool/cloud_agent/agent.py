@@ -22,6 +22,7 @@ TASK = os.environ.get("TASK", "")
 BRANCH = os.environ.get("BRANCH", "ai/cloud-task")
 BUILD_CMD = os.environ.get("BUILD_CMD", "").strip()
 MAX_STEPS = int(os.environ.get("MAX_STEPS", "45"))
+OPEN_PR = os.environ.get("OPEN_PR", "true").lower() != "false"
 ROOT = os.path.realpath(os.getcwd())
 SECRET_ENV = {"REPOPILOT_LLM_KEY", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"}
 
@@ -331,6 +332,48 @@ def call_llm(messages):
             raise RuntimeError("LLM network error: %s" % e)
 
 
+def gh_api(method, path, body=None):
+    """Tiny GitHub REST client (stdlib). Returns (status, json) and never raises."""
+    token = os.environ.get("GITHUB_TOKEN", "")
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+    req = urllib.request.Request(api + path, method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                                          "Content-Type": "application/json", "User-Agent": "repopilot-cloud-agent"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read().decode() or "null"
+            return r.status, json.loads(raw)
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode() or "null")
+        except ValueError:
+            return e.code, None
+    except Exception as e:  # network trouble must not lose the pushed branch
+        return 0, {"message": str(e)}
+
+
+def open_pull_request(repo, branch, title, body):
+    """Opens the PR from inside the run, assigns the person who started the run and
+    asks them for review, so GitHub notifies them on their phone. Returns a dict."""
+    st, info = gh_api("GET", "/repos/%s" % repo)
+    base = (info or {}).get("default_branch", "main") if st == 200 else "main"
+    st, pr = gh_api("POST", "/repos/%s/pulls" % repo, {"title": title, "head": branch, "base": base, "body": body})
+    if st == 422:  # a PR for this branch may already exist
+        owner = repo.split("/")[0]
+        st2, lst = gh_api("GET", "/repos/%s/pulls?head=%s:%s&state=open" % (repo, owner, urllib.parse.quote(branch)))
+        if st2 == 200 and lst:
+            pr, st = lst[0], 200
+    if st not in (200, 201) or not pr or "number" not in pr:
+        return {"pr_error": "HTTP %s: %s" % (st, (pr or {}).get("message", "no PR"))}
+    n = pr["number"]
+    actor = os.environ.get("GITHUB_ACTOR", "")
+    if actor and not actor.endswith("[bot]"):
+        gh_api("POST", "/repos/%s/issues/%d/assignees" % (repo, n), {"assignees": [actor]})
+        gh_api("POST", "/repos/%s/pulls/%d/requested_reviewers" % (repo, n), {"reviewers": [actor]})
+    return {"pr_number": n, "pr_url": pr.get("html_url", "")}
+
+
 def shrink(messages, keep=10):
     tool_idx = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
     for i in tool_idx[:-keep]:
@@ -419,6 +462,15 @@ def main():
     result["pushed"] = p.returncode == 0
     if p.returncode != 0:
         print("push failed: " + p.stderr.replace(token, "***") if token else p.stderr)
+    if p.returncode == 0 and OPEN_PR and token and repo:
+        verdict = {True: "✅ The agent ran the build in GitHub Actions and it passed.",
+                   False: "⚠️ The agent could not make the build pass (see the run).",
+                   None: "⚠️ No build command ran: NOT verified."}[built]
+        run_url = "%s/%s/actions/runs/%s" % (os.environ.get("GITHUB_SERVER_URL", "https://github.com"), repo, os.environ.get("GITHUB_RUN_ID", ""))
+        body = "%s\n\n**Verification:** %s\n\nFiles: %s\n\nModel: %s\n\nCloud run: %s" % (
+            summary or TASK, verdict, ", ".join(result["changed"]) or "-", MODEL, run_url)
+        result.update(open_pull_request(repo, BRANCH, TASK[:70].replace("\n", " "), body))
+        print("PR: %s" % (result.get("pr_url") or result.get("pr_error")))
     print("REPOPILOT_RESULT=" + json.dumps(result))
     return 0 if p.returncode == 0 else 1
 

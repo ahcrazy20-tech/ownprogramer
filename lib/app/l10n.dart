@@ -558,6 +558,23 @@ class S {
     '🏆 فتحت PR #$pr للحل الفايز.\n$table',
     '🏆 Opened PR #$pr for the winning solution.\n$table',
   );
+  String get teamNotSplittable => _t(
+    'المهمة دي مش بتتقسم لملفات منفصلة بأمان، فهشغّل وكيل سحابي واحد.',
+    'This task cannot be split into separate files safely, so I will run a single cloud agent.',
+  );
+  String teamStarted(List<String> titles) => _t(
+    '👥 فريق من ${titles.length} وكلاء بيشتغلوا بالتوازي: ${titles.join(' · ')}',
+    '👥 A team of ${titles.length} agents works in parallel: ${titles.join(' · ')}',
+  );
+  String teamNoPr(List<String> failed, List<String> conflicted) => _t(
+    '❌ ما قدرتش أجمّع شغل الفريق. فشل: ${failed.isEmpty ? '-' : failed.join(', ')}. تعارض: ${conflicted.isEmpty ? '-' : conflicted.join(', ')}.',
+    '❌ Could not assemble the team\'s work. Failed: ${failed.isEmpty ? '-' : failed.join(', ')}. Conflicts: ${conflicted.isEmpty ? '-' : conflicted.join(', ')}.',
+  );
+  String teamDone(int pr, int merged, List<String> conflicted, List<String> failed) => _t(
+    '✅ جمّعت شغل $merged وكلاء في PR #$pr.${conflicted.isEmpty ? '' : ' تعارض واتساب بره: ${conflicted.join(', ')}.'}${failed.isEmpty ? '' : ' ما رفعوش شغل: ${failed.join(', ')}.'}',
+    '✅ Merged the work of $merged agents into PR #$pr.${conflicted.isEmpty ? '' : ' Left out (conflict): ${conflicted.join(', ')}.'}${failed.isEmpty ? '' : ' Pushed nothing: ${failed.join(', ')}.'}',
+  );
+  String get teamButton => _t('فريق وكلاء بالتوازي (سحابي)', 'Agent team in parallel (Cloud)');
   String get contestButton => _t('مسابقة ٣ حلول (سحابي)', 'Best of 3 (Cloud)');
   String cloudError(String m) =>
       _t('❌ خطأ في الوكيل السحابي: $m', '❌ Cloud agent error: $m');
