@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:repopilot/core/errors.dart';
 import 'package:repopilot/domain/chat.dart';
 import 'package:repopilot/domain/llm/key_rotation.dart';
 import 'package:repopilot/domain/llm/llm_provider.dart';
