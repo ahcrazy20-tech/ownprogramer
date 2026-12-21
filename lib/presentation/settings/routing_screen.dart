@@ -5,6 +5,7 @@ import '../../app/l10n.dart';
 import '../../app/providers.dart';
 import '../../app/settings.dart';
 import '../../domain/model_config.dart';
+import '../../domain/routing/router.dart';
 
 final _readyProvider = FutureProvider.autoDispose<Set<String>>((ref) async {
   final s = ref.watch(settingsProvider);
@@ -26,6 +27,7 @@ class RoutingScreen extends ConsumerWidget {
     final s = S.of(context);
     final st = ref.watch(settingsProvider);
     final n = ref.read(settingsProvider.notifier);
+    final routerStore = ref.watch(routerStoreProvider);
     final ready = ref.watch(_readyProvider).value ?? <String>{};
     return Scaffold(
       appBar: AppBar(title: Text(s.routing)),
@@ -127,6 +129,7 @@ class RoutingScreen extends ConsumerWidget {
             chain: st.leaderChain,
             models: st.models,
             ready: ready,
+            routerState: routerStore,
             onChanged: n.setLeaderChain,
           ),
           const Divider(),
@@ -135,6 +138,7 @@ class RoutingScreen extends ConsumerWidget {
             chain: st.workerChain,
             models: st.models,
             ready: ready,
+            routerState: routerStore,
             onChanged: n.setWorkerChain,
           ),
           const Divider(),
@@ -162,12 +166,14 @@ class _ChainEditor extends StatelessWidget {
     required this.chain,
     required this.models,
     required this.ready,
+    required this.routerState,
     required this.onChanged,
   });
   final String title;
   final List<String> chain;
   final List<ModelConfig> models;
   final Set<String> ready;
+  final RouterSnapshot routerState;
   final void Function(List<String>) onChanged;
 
   ModelConfig? _find(String id) {
@@ -240,6 +246,9 @@ class _ChainEditor extends StatelessWidget {
                     _find(items[i])!.model.isEmpty
                         ? '-'
                         : _find(items[i])!.model,
+                    if (ModelRouter.statsLabel(items[i], routerState)
+                        case final stats when stats.isNotEmpty)
+                      stats,
                     if (!ready.contains(items[i])) s.notReady,
                   ].join(' · '),
                   maxLines: 1,
