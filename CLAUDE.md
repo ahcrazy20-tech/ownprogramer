@@ -77,3 +77,9 @@ Flutter (Dart 3, Material 3) Android app. Code and comments are in English; the 
 - After an in-app merge `PostMergeWatcher` watches CI of the merge commit; a red default branch posts a warning and exposes the one-tap rollback.
 - Issues tab and "Apply review comments" build prompts in `lib/domain/issue_task.dart`; scheduled tasks (`lib/domain/cloud/scheduled_task.dart`) are daily/weekly only and neutralise `{{ }}` in the task text.
 - Closed-unmerged `ai/` PRs become repo notes once (`lib/domain/pr_lessons.dart`); the PR screen can open the successful run with an APK artifact (`ApkPreview`).
+
+## Verification, deeper reasoning and autonomy
+- Sandbox (`lib/domain/verify`, workflow `repopilot-sandbox.yml`, read-only token, no secrets): `run_sandbox` (test/analyze/script), `simulate_edit` (new analyzer errors an edit would cause), `verify_fix` (same test fails on the default branch, passes on the branch; evidence goes into the PR body), `probe_app_crash` (emulator crawl, needs the screenshot workflow with `repopilot-crawl-v1`).
+- Skeptic (`agent/skeptic.dart`): after reviews approve, another model writes attack tests, the sandbox runs them, only failing ones go back to the worker. `plan_tree` keeps a task tree and replans only a failed node.
+- Parallel cloud runs (`data/github/cloud_swarm.dart`): contest (best of 3 models, tests decide) and team (lead splits by disjoint file ownership, branches merged into `ai/team-*`, one PR). They need the cloud workflow with `run-name:` and `open_pr:`; the app opens an upgrade PR when missing. The agent opens its own PR (assigned to and review-requested from the person who ran it) unless `open_pr` is false.
+- Weekly `self-improve.yml` runs `tool/self_improve.dart` (`domain/self_improve/analysis.dart`): repeated failure categories in `ai/` PRs become rules in `assets/learned_rules.json`, added to the worker prompt after a human reviews the PR. Model order is never changed automatically.
