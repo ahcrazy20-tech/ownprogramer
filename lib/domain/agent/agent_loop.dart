@@ -95,6 +95,7 @@ class AgentLoop {
     this.onLimitLearned,
     this.autoCompressThreshold = 0.75,
     this.onAutoCompressed,
+    this.sharedReadCache,
     HistoryCompactor? compactor,
   }) : assert(providers.isNotEmpty),
        compactor = compactor ?? HistoryCompactor();
@@ -115,6 +116,10 @@ class AgentLoop {
 
   /// Optional callback fired whenever auto-compression saves tokens.
   final void Function(int savedTokens)? onAutoCompressed;
+
+  /// Optional read_file cache shared across multiple Leader review rounds so
+  /// unchanged files are never re-read 3-4 times in the same task.
+  final Map<String, String>? sharedReadCache;
 
   /// Primary first, then fallbacks used automatically on quota (429) and transient (408/5xx) errors.
   final List<LlmProvider> providers;
@@ -172,7 +177,7 @@ class AgentLoop {
     var nudges = 0;
     var recoveries = 0;
     var shrink = 0; // how hard the request is squeezed after a 413
-    final readCache = <String, String>{};
+    final readCache = sharedReadCache ?? <String, String>{};
     final toolsChars = tools.fold<int>(
       0,
       (a, t) => a + t.name.length + t.description.length + jsonEncode(t.parameters).length,
@@ -370,8 +375,8 @@ class AgentLoop {
               : null;
           if (cacheKey != null && readCache.containsKey(cacheKey)) {
             result = ToolResult(
-              '[deduplicated: file already read earlier in this turn with no edits since; '
-              'reuse the earlier tool output above (${readCache[cacheKey]})]',
+              '[deduplicated: file already read earlier with no edits since; '
+              'reuse the earlier tool output above (${readCache[cacheKey]}) and proceed]',
             );
           } else {
             try {
