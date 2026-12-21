@@ -5,6 +5,7 @@ import '../chat.dart';
 import '../llm/llm_provider.dart';
 import '../tools/tool_executor.dart';
 import 'approval.dart';
+import 'context_monitor.dart';
 import 'history_compactor.dart';
 
 sealed class AgentEvent {
@@ -43,6 +44,18 @@ class AgentUsageEvent extends AgentEvent {
   const AgentUsageEvent(this.usage, this.providerId);
   final LlmUsage usage;
   final String providerId;
+}
+
+/// Emitted when Zero-Waste Token Engine silently compresses old context.
+class AgentAutoCompressed extends AgentEvent {
+  const AgentAutoCompressed({
+    required this.beforeTokens,
+    required this.afterTokens,
+    required this.savedTokens,
+  });
+  final int beforeTokens;
+  final int afterTokens;
+  final int savedTokens;
 }
 
 class AgentProviderSwitched extends AgentEvent {
@@ -92,6 +105,8 @@ class AgentLoop {
     this.retryDelay = const Duration(seconds: 2),
     this.requestTokenLimit,
     this.onLimitLearned,
+    this.autoCompressThreshold = 0.75,
+    this.onAutoCompressed,
     HistoryCompactor? compactor,
   }) : assert(providers.isNotEmpty),
        compactor = compactor ?? HistoryCompactor();
@@ -106,6 +121,12 @@ class AgentLoop {
 
   /// Called when a provider reveals its limit in a "request too large" error.
   final void Function(String providerId, int tokens)? onLimitLearned;
+
+  /// Ratio (0..1) of budget tokens at which ContextMonitor auto-compresses.
+  final double autoCompressThreshold;
+
+  /// Optional callback fired whenever auto-compression saves tokens.
+  final void Function(int savedTokens)? onAutoCompressed;
 
   /// Primary first, then fallbacks used automatically on quota (429) and transient (408/5xx) errors.
   final List<LlmProvider> providers;
@@ -125,6 +146,16 @@ class AgentLoop {
     caseSensitive: false,
   );
   static final _numbered = RegExp(r'^\s*[1-9][.)]', multiLine: true);
+  static const _mutatingTools = <String>{
+    'write_file',
+    'edit_file',
+    'delete_file',
+    'commit_files',
+    'create_or_update_file',
+    'push_files',
+    'create_branch',
+    'open_pull_request',
+  };
 
   /// True when [text] reads like a plan or promise rather than a final answer.
   static bool looksLikeUnfulfilledPlan(String text) {
@@ -153,6 +184,7 @@ class AgentLoop {
     var nudges = 0;
     var recoveries = 0;
     var shrink = 0; // how hard the request is squeezed after a 413
+    final readCache = <String, String>{};
     final toolsChars = tools.fold<int>(
       0,
       (a, t) => a + t.name.length + t.description.length + jsonEncode(t.parameters).length,
@@ -164,6 +196,31 @@ class AgentLoop {
         onEvent(const AgentBudgetReached());
         return;
       }
+
+      // Zero-Waste Token Engine: silently compress older tool dumps once the
+      // live context crosses the critical threshold.
+      final activeLimit = requestTokenLimit?.call(providers[providerIdx].id) ?? 32000;
+      final liveStats = ContextMonitor.measure(history, budgetTokens: activeLimit);
+      if (liveStats.ratio >= autoCompressThreshold && history.length > 6) {
+        final compressed = ContextMonitor.compress(
+          history,
+          budgetTokens: activeLimit,
+        );
+        if (compressed.savedTokens > 0) {
+          history
+            ..clear()
+            ..addAll(compressed.messages);
+          onAutoCompressed?.call(compressed.savedTokens);
+          onEvent(
+            AgentAutoCompressed(
+              beforeTokens: compressed.beforeTokens,
+              afterTokens: compressed.afterTokens,
+              savedTokens: compressed.savedTokens,
+            ),
+          );
+        }
+      }
+
       final text = StringBuffer();
       final calls = <ToolCall>[];
       StopReason? stop;
@@ -327,10 +384,25 @@ class AgentLoop {
         } else {
           toolCalls++;
           onEvent(AgentToolStarted(call));
-          try {
-            result = await executor.execute(call, approve);
-          } on AppException catch (e) {
-            result = ToolResult(e.message, isError: true);
+          final cacheKey = call.name == 'read_file'
+              ? jsonEncode(call.args)
+              : null;
+          if (cacheKey != null && readCache.containsKey(cacheKey)) {
+            result = ToolResult(
+              '[deduplicated: file already read earlier in this turn with no edits since; '
+              'reuse the earlier tool output above (${readCache[cacheKey]})]',
+            );
+          } else {
+            try {
+              result = await executor.execute(call, approve);
+              if (cacheKey != null && !result.isError) {
+                readCache[cacheKey] = '${result.content.length} chars';
+              } else if (_mutatingTools.contains(call.name) && !result.isError) {
+                readCache.clear();
+              }
+            } on AppException catch (e) {
+              result = ToolResult(e.message, isError: true);
+            }
           }
         }
         final tm = ChatMessage.toolResult(
