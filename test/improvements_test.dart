@@ -192,8 +192,12 @@ void main() {
       id: 'mistral',
     );
 
-    test('preset exists and is merged into saved settings lists', () {
-      expect(ModelConfig.defaults.map((m) => m.id), contains('mistral'));
+    test('clean defaults include Gemini Helium and OpenRouter auto-free', () {
+      expect(ModelConfig.defaults.map((m) => m.id), contains('gemini-helium'));
+      expect(
+        ModelConfig.defaults.firstWhere((m) => m.id == 'openrouter').model,
+        'openrouter/free',
+      );
     });
 
     test(
@@ -285,7 +289,14 @@ void main() {
           ],
         }),
       );
-      final cfg = ModelConfig.defaults.firstWhere((m) => m.id == 'mistral');
+      const cfg = ModelConfig(
+        id: 'mistral',
+        label: 'Mistral',
+        kind: ProviderKind.openai,
+        model: 'mistral-large-latest',
+        keyRef: 'mistral',
+        baseUrl: 'https://api.mistral.ai/v1',
+      );
       final list = await ModelCatalog(dio: dioWith(adapter)).list(cfg, 'k');
       expect(list.single.id, 'mistral-large-latest');
       expect(list.single.inputLimit, 128000);
