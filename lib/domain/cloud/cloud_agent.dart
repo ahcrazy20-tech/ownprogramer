@@ -32,6 +32,10 @@ on:
         description: Build/test command the agent must make pass
         required: false
         default: ''
+      fallback_models:
+        description: Comma-separated fallback model ids on the same provider
+        required: false
+        default: ''
 permissions:
   contents: write
 concurrency:
@@ -76,6 +80,7 @@ jobs:
           LLM_MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.base_url }}
           BUILD_CMD: ${{ inputs.build_cmd }}
+          FALLBACK_MODELS: ${{ inputs.fallback_models }}
         run: python3 .github/repopilot/agent.py
 ''';
 
