@@ -373,6 +373,11 @@ class S {
     'update_plan' => _t('تحديث الخطة', 'Update plan'),
     'ask_user' => _t('سؤال ليك', 'Question for you'),
     'revert_last_commit' => _t('التراجع عن آخر commit', 'Revert last commit'),
+    'audit_repo' => _t('مراجعة شاملة للمشروع', 'Audit repo'),
+    'analyze_crash' => _t('تحليل الكراش', 'Analyze crash'),
+    'list_open_prs' => _t('عرض الـ PRs المفتوحة', 'List open PRs'),
+    'close_pull_request' => _t('إغلاق Pull Request', 'Close pull request'),
+    'add_checks_workflow' => _t('إضافة فحوصات CI (اختبارات + lint)', 'Add CI checks (tests + lint)'),
     _ => name,
   };
 

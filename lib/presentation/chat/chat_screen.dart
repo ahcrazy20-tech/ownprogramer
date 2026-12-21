@@ -1309,6 +1309,10 @@ class ToolCard extends StatelessWidget {
         return '${a['question'] ?? ''}';
       case ToolNames.revertLastCommit:
         return '${a['reason'] ?? ''}';
+      case ToolNames.closePullRequest:
+        return '#${a['number'] ?? ''}';
+      case ToolNames.analyzeCrash:
+        return a['run_id'] == null ? '' : '#${a['run_id']}';
       case ToolNames.updatePlan:
         return '${(a['items'] as List?)?.length ?? 0}';
       case ToolNames.fileOutline:
