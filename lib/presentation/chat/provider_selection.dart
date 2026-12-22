@@ -79,7 +79,7 @@ class ProviderSelector {
     TaskTier tier,
     RouterSnapshot router,
   ) => ModelRouter.order(
-    chain: s.leaderChain,
+    chain: s.leaderChain.where((id) => !ModelConfig.lightOnly.contains(id)).toList(),
     available: usable,
     tier: tier,
     state: router,
@@ -141,7 +141,7 @@ class ProviderSelector {
     TaskTier tier,
   ) async {
     final ids = ModelRouter.order(
-      chain: s.leaderChain,
+      chain: s.leaderChain.where((id) => !ModelConfig.lightOnly.contains(id)).toList(),
       available: await usable(s, store),
       tier: tier,
       state: router,

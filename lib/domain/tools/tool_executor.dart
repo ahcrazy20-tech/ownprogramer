@@ -95,6 +95,12 @@ class SessionState {
     if (trace.length > 400) trace.removeRange(0, trace.length - 400);
   }
 
+  /// The turn is read-only (light tier): mutating tools are refused and
+  /// [writeAttempted] is set so the app can ask the user and restart the turn
+  /// on the strong tier.
+  bool writeLocked = false;
+  bool writeAttempted = false;
+
   /// The task is a new app, a big feature or an explicit rewrite: large
   /// changes to existing files are expected (new files are never limited).
   bool allowLargeChange = false;
@@ -287,6 +293,15 @@ class ToolExecutor {
     if (call.args.containsKey('_parse_error')) {
       return const ToolResult(
         'Tool arguments were not valid JSON. Retry with a valid JSON object.',
+        isError: true,
+      );
+    }
+    if (state.writeLocked && ToolNames.mutating.contains(call.name)) {
+      state.writeAttempted = true;
+      state.log('write blocked in a read-only turn: ${call.name}');
+      return ToolResult(
+        'Tool "${call.name}" is not available in this read-only turn. Stop and '
+        'tell the user this needs the full (strong model) mode.',
         isError: true,
       );
     }
@@ -1353,12 +1368,59 @@ class ToolExecutor {
   /// Share of an existing file a small task may remove.
   static const maxRemovedRatio = 0.3;
 
+  /// Some models send a single edit as top-level old_text/new_text, an
+  /// `edit` object, or `edits` as a JSON string. Normalise to `edits: [..]`.
+  static Map<String, dynamic> _coerceEditArgs(Map<String, dynamic> a) {
+    Map<String, dynamic> fix(Map<String, dynamic> m) {
+      final raw = m['edits'];
+      if (raw is List && raw.isNotEmpty) return m;
+      final out = Map<String, dynamic>.of(m);
+      if (raw is String) {
+        try {
+          final j = jsonDecode(raw);
+          if (j is List && j.isNotEmpty) {
+            out['edits'] = j;
+            return out;
+          }
+        } catch (_) {}
+      }
+      if (raw is Map) {
+        out['edits'] = [raw];
+        return out;
+      }
+      final single = m['edit'] ?? m['change'];
+      if (single is Map) {
+        out['edits'] = [single];
+        return out;
+      }
+      final o = m['old_text'] ?? m['old'] ?? m['search'];
+      final n = m['new_text'] ?? m['new'] ?? m['replace'];
+      if (o is String && n is String) {
+        out['edits'] = [
+          {'old_text': o, 'new_text': n},
+        ];
+      }
+      return out;
+    }
+
+    final out = fix(a);
+    final files = out['files'];
+    if (files is List) {
+      out['files'] = [
+        for (final f in files)
+          if (f is Map) fix(Map<String, dynamic>.from(f)) else f,
+      ];
+    }
+    return out;
+  }
+
   Future<ToolResult> _editFile(
     Map<String, dynamic> a,
     ApprovalHandler approve,
   ) async {
     final branch = _checkedBranch();
     // One call may patch several files (fewer model requests per task).
+    a = _coerceEditArgs(a);
     final targets = <({String path, Object? edits})>[];
     if (a['files'] is List && (a['files'] as List).isNotEmpty) {
       for (final f in a['files'] as List) {

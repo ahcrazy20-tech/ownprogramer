@@ -69,7 +69,7 @@ void main() {
     final light = ProviderSelector.workerOrder(_settings(), all, TaskTier.light, _Empty());
     expect(light, isNot(contains('gemini-lite')));
     expect(light, isNot(contains('groq-llama')));
-    expect(ProviderSelector.weakOrder(_settings(), all), ['groq-llama', 'gemini-lite']);
+    expect(ProviderSelector.weakOrder(_settings(), all), ['openrouter', 'groq-llama', 'gemini-lite']);
   });
 
   test('both real traces get a strong first model, never a weak one', () {

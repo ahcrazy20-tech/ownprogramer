@@ -167,8 +167,10 @@ class ModelConfig {
     'gemini-lite',
   ];
 
-  /// Models that must never run code-changing tasks (only light ones).
-  static const lightOnly = {'gemini-lite', 'groq-llama'};
+  /// Weak models: never in the normal order, only after every strong model
+  /// failed and the user approved. `openrouter` (openrouter/free) is a random
+  /// router, so it counts as weak too.
+  static const lightOnly = {'gemini-lite', 'groq-llama', 'openrouter'};
 
   /// Clean late-2026 free-tier lineup (12 models across 3 free providers + Custom).
   /// `defaults.first` MUST remain a Gemini preset (used by catalog tests).

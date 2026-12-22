@@ -91,6 +91,16 @@ class S {
   String get weakApprovalNo => _t('لا، وقّف', 'No, stop');
   String get routeWeak =>
       _t('ضعيفة (بموافقتك بس، بعد كل القوية)', 'Weak (only with your approval, after all strong ones)');
+  String get writeModeQuestion => _t(
+    'الرسالة دي سؤال عادي بس الموديل حاول يعدّل في الكود. أشغّلها في الوضع الكامل (موديل قوي + قائد + اختبار أول)؟',
+    'This looked like a plain question, but the model tried to change code. Run it in full mode (strong model + leader + test first)?',
+  );
+  String get writeModeYes => _t('أيوه، الوضع الكامل', 'Yes, full mode');
+  String get writeModeNo => _t('لا، سيبه', 'No, leave it');
+  String get writeModeDeclined => _t(
+    'تمام، ما اتغيّرش حاجة في الكود.',
+    'OK, nothing was changed in the code.',
+  );
   String get testKeys => _t('اختبر كل المفاتيح', 'Test all keys');
   String keyTestLine(String slot, String status, String detail) =>
       '$slot: $status${detail.isEmpty ? '' : '\n   $detail'}';
