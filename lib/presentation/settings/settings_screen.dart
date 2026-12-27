@@ -13,6 +13,7 @@ import '../common/model_picker.dart';
 import 'backup_tile.dart';
 import 'routing_order_view.dart';
 import 'routing_screen.dart';
+import 'bench_screen.dart';
 import 'usage_screen.dart';
 import '../common/update_flow.dart';
 import 'mcp_screen.dart';
@@ -102,6 +103,14 @@ class SettingsScreen extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const RoutingScreen()),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.science_outlined),
+            title: Text(s.benchTitle),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const BenchScreen()),
             ),
           ),
           ListTile(
