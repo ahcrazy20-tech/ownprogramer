@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+
 import '../domain/llm/llm_provider.dart';
 
 /// Tiny hand-rolled localization (Arabic default, English). Adding a string =
@@ -53,6 +54,7 @@ class S {
       _t('مفتاح Gemini (AI Studio)', 'Gemini API key (AI Studio)');
   String get xaiKey => _t('مفتاح xAI Grok', 'xAI Grok API key');
   String get openrouterKey => _t('مفتاح OpenRouter', 'OpenRouter API key');
+
   /// Plain reason a model was skipped (shown next to "A → B").
   String switchReason(String raw) {
     final m = raw.toLowerCase();
@@ -82,15 +84,18 @@ class S {
   String get routeHard => _t('مهام كبيرة (هيكلة / ميزة جديدة)', 'Big tasks');
   String get routeStandard => _t('تعديل كود', 'Code changes');
   String get routeLight => _t('أسئلة وشرح', 'Questions & explanations');
-  String get routeLeader => _t('القائد (تخطيط ومراجعة)', 'Leader (plan & review)');
+  String get routeLeader =>
+      _t('القائد (تخطيط ومراجعة)', 'Leader (plan & review)');
   String weakApprovalQuestion(String model) => _t(
     'كل الموديلات القوية وقفت. أشغّل الموديل الضعيف "$model"؟ ممكن يغلط في الكود.',
     'All strong models are unavailable. Run the weak model "$model"? It may make mistakes in code.',
   );
   String get weakApprovalYes => _t('أيوه شغّله', 'Yes, run it');
   String get weakApprovalNo => _t('لا، وقّف', 'No, stop');
-  String get routeWeak =>
-      _t('ضعيفة (بموافقتك بس، بعد كل القوية)', 'Weak (only with your approval, after all strong ones)');
+  String get routeWeak => _t(
+    'ضعيفة (بموافقتك بس، بعد كل القوية)',
+    'Weak (only with your approval, after all strong ones)',
+  );
   String get writeModeQuestion => _t(
     'الرسالة دي سؤال عادي بس الموديل حاول يعدّل في الكود. أشغّلها في الوضع الكامل (موديل قوي + قائد + اختبار أول)؟',
     'This looked like a plain question, but the model tried to change code. Run it in full mode (strong model + leader + test first)?',
@@ -122,8 +127,7 @@ class S {
     'المزوّد الأصلي للموديل مضغوط (مش مشكلة في مفتاحك) ⏳',
     "the model's host is overloaded (not your key) ⏳",
   );
-  String get keyWrongModel =>
-      _t('اسم الموديل غلط ❌', 'wrong model id ❌');
+  String get keyWrongModel => _t('اسم الموديل غلط ❌', 'wrong model id ❌');
   String get keyError => _t('خطأ ❌', 'error ❌');
   String get noKeysToTest =>
       _t('مفيش مفاتيح محفوظة للموديل ده.', 'No saved keys for this model.');
@@ -141,6 +145,18 @@ class S {
     'A second model proposes a plan and the leader picks the better one. Costs 2 extra requests.',
   );
   String get usageDashboard => _t('لوحة الاستهلاك', 'Usage dashboard');
+  String get benchTitle => _t('اختبار قياس النماذج', 'Model benchmark');
+  String get benchHelp => _t(
+    '20 مهمة برمجية صغيرة على نسخ ثابتة داخل التطبيق (لا يلمس ريبوهاتك). الفحص نصّي: بيقيس صحة التعديل مش البناء الكامل. كل نموذج بيستهلك طلبات من حصته اليومية.',
+    '20 small coding tasks on fixed in-app snapshots (never touches your repos). Checks are text-based: they measure edit correctness, not a full build. Each model uses requests from its daily quota.',
+  );
+  String get benchQuick => _t('سريع (6 مهام)', 'Quick (6 tasks)');
+  String get benchFull => _t('كامل (20 مهمة)', 'Full (20 tasks)');
+  String get benchRun => _t('ابدأ الاختبار', 'Run benchmark');
+  String get benchStop => _t('إيقاف', 'Stop');
+  String get benchCopy => _t('نسخ النتائج', 'Copy results');
+  String get benchNoModels =>
+      _t('اختر نموذجاً واحداً على الأقل', 'Pick at least one model');
   String get templates => _t('قوالب المهام', 'Task templates');
   String get attachImage => _t('إرفاق صورة/لقطة شاشة', 'Attach a screenshot');
   String get imageHint => _t(
@@ -302,7 +318,8 @@ class S {
   String get running => _t('بينفّذ', 'Running');
   String get approveCommit => _t('وافق واعمل Commit', 'Approve & commit');
   String get questionTitle => _t('محتاج رأيك', 'I need your input');
-  String get questionOther => _t('أو اكتب إجابة تانية', 'Or type another answer');
+  String get questionOther =>
+      _t('أو اكتب إجابة تانية', 'Or type another answer');
   String get questionSend => _t('ابعت', 'Send');
   String get reject => _t('ارفض', 'Reject');
   String get approvalTitle => _t('مراجعة التعديلات', 'Review changes');
@@ -339,7 +356,8 @@ class S {
   String get issues => _t('Issues', 'Issues');
   String get noIssues => _t('مفيش issues مفتوحة', 'No open issues');
   String get solveWithAi => _t('حلّها بالـ AI', 'Solve with AI');
-  String get applyReview => _t('نفّذ ملاحظات المراجعة', 'Apply review comments');
+  String get applyReview =>
+      _t('نفّذ ملاحظات المراجعة', 'Apply review comments');
   String get noReviewComments =>
       _t('مفيش ملاحظات مراجعة على الـ PR ده', 'No review comments on this PR');
   String get scheduleTask => _t('مهمة مجدولة', 'Scheduled task');
@@ -363,11 +381,15 @@ class S {
     'مفيش APK جاهز للـ PR ده لسه (الـ CI لازم ينجح ويرفع الـ APK).',
     'No APK is ready for this PR yet (CI must pass and upload the APK).',
   );
-  String get exportChat => _t('نسخ المحادثة (Markdown)', 'Copy chat as Markdown');
+  String get exportChat =>
+      _t('نسخ المحادثة (Markdown)', 'Copy chat as Markdown');
   String get runSteps => _t('خطوات البرنامج', 'Run steps');
   String get copyTrace => _t('نسخ الخطوات', 'Copy steps');
   String get traceCopied => _t('اتنسخت الخطوات', 'Steps copied');
-  String get traceEmpty => _t('لسه مفيش خطوات. ابعت مهمة الأول.', 'No steps yet. Send a task first.');
+  String get traceEmpty => _t(
+    'لسه مفيش خطوات. ابعت مهمة الأول.',
+    'No steps yet. Send a task first.',
+  );
   String traceRequests(int n) => _t('$n طلب للموديل', '$n model requests');
   String traceTools(int n) => _t('$n أداة', '$n tool calls');
   String traceTokens(int n) => _t('$n توكن', '$n tokens');
@@ -429,7 +451,10 @@ class S {
     'list_files' => _t('عرض الملفات', 'List files'),
     'read_file' => _t('قراءة ملف', 'Read file'),
     'search_code' => _t('بحث في الكود', 'Search code'),
-    'check_dependencies' => _t('فحص الثغرات في المكتبات', 'Dependency security scan'),
+    'check_dependencies' => _t(
+      'فحص الثغرات في المكتبات',
+      'Dependency security scan',
+    ),
     'lookup_package_docs' => _t('فحص توثيق مكتبة', 'Lookup package docs'),
     'find_references' => _t('أماكن الاستخدام', 'Find references'),
     'go_to_definition' => _t('مكان التعريف', 'Go to definition'),
@@ -443,7 +468,10 @@ class S {
     'get_run_status' => _t('حالة التشغيل', 'Run status'),
     'get_run_logs' => _t('لوج التشغيل', 'Run logs'),
     'remember' => _t('حفظ ملاحظة', 'Save note'),
-    'add_screenshot_workflow' => _t('إضافة لقطات شاشة من CI', 'Add CI screenshots'),
+    'add_screenshot_workflow' => _t(
+      'إضافة لقطات شاشة من CI',
+      'Add CI screenshots',
+    ),
     'explore' => _t('استكشاف الكود', 'Explore code'),
     'update_plan' => _t('تحديث الخطة', 'Update plan'),
     'ask_user' => _t('سؤال ليك', 'Question for you'),
@@ -452,7 +480,10 @@ class S {
     'analyze_crash' => _t('تحليل الكراش', 'Analyze crash'),
     'list_open_prs' => _t('عرض الـ PRs المفتوحة', 'List open PRs'),
     'close_pull_request' => _t('إغلاق Pull Request', 'Close pull request'),
-    'add_checks_workflow' => _t('إضافة فحوصات CI (اختبارات + lint)', 'Add CI checks (tests + lint)'),
+    'add_checks_workflow' => _t(
+      'إضافة فحوصات CI (اختبارات + lint)',
+      'Add CI checks (tests + lint)',
+    ),
     _ => name,
   };
 
@@ -526,10 +557,8 @@ class S {
   String get fallbackModel =>
       _t('الموديل البديل (لو الحصة خلصت)', 'Fallback model (on quota errors)');
   String get models => _t('الموديلات والمفاتيح', 'Models & keys');
-  String get apiKeysHeader => _t(
-    'مفاتيح API (حساب 1 وحساب 2)',
-    'API keys (Account 1 & Account 2)',
-  );
+  String get apiKeysHeader =>
+      _t('مفاتيح API (حساب 1 وحساب 2)', 'API keys (Account 1 & Account 2)');
   String get apiKeysHelp => _t(
     'ضيف مفتاحين لكل مزود (من حسابين مختلفين) والتطبيق هيبدّل بينهم تلقائي لما الأول يوصّل للحد أو يدي 429/503.',
     'Add two keys per provider (from two accounts) and the app rotates automatically when the first hits quota or 429/503.',
@@ -645,11 +674,17 @@ class S {
     '❌ ما قدرتش أجمّع شغل الفريق. فشل: ${failed.isEmpty ? '-' : failed.join(', ')}. تعارض: ${conflicted.isEmpty ? '-' : conflicted.join(', ')}.',
     '❌ Could not assemble the team\'s work. Failed: ${failed.isEmpty ? '-' : failed.join(', ')}. Conflicts: ${conflicted.isEmpty ? '-' : conflicted.join(', ')}.',
   );
-  String teamDone(int pr, int merged, List<String> conflicted, List<String> failed) => _t(
+  String teamDone(
+    int pr,
+    int merged,
+    List<String> conflicted,
+    List<String> failed,
+  ) => _t(
     '✅ جمّعت شغل $merged وكلاء في PR #$pr.${conflicted.isEmpty ? '' : ' تعارض واتساب بره: ${conflicted.join(', ')}.'}${failed.isEmpty ? '' : ' ما رفعوش شغل: ${failed.join(', ')}.'}',
     '✅ Merged the work of $merged agents into PR #$pr.${conflicted.isEmpty ? '' : ' Left out (conflict): ${conflicted.join(', ')}.'}${failed.isEmpty ? '' : ' Pushed nothing: ${failed.join(', ')}.'}',
   );
-  String get teamButton => _t('فريق وكلاء بالتوازي (سحابي)', 'Agent team in parallel (Cloud)');
+  String get teamButton =>
+      _t('فريق وكلاء بالتوازي (سحابي)', 'Agent team in parallel (Cloud)');
   String get contestButton => _t('مسابقة ٣ حلول (سحابي)', 'Best of 3 (Cloud)');
   String cloudError(String m) =>
       _t('❌ خطأ في الوكيل السحابي: $m', '❌ Cloud agent error: $m');
@@ -776,7 +811,8 @@ class S {
   String get mcpUrl => _t('رابط السيرفر (https)', 'Server URL (https)');
   String get mcpKeyHeader => _t('اسم الهيدر بتاع المفتاح', 'Key header name');
   String get mcpKeyOptional => _t('المفتاح (اختياري)', 'Key (optional)');
-  String get mcpBadUrl => _t('الرابط لازم يبدأ بـ https://', 'URL must start with https://');
+  String get mcpBadUrl =>
+      _t('الرابط لازم يبدأ بـ https://', 'URL must start with https://');
   String get mcpTest => _t('اختبار واكتشاف الأدوات', 'Test & discover tools');
   String get mcpTesting => _t('بيتصل...', 'Connecting...');
   String mcpTools(int n) => _t('$n أداة', '$n tools');
